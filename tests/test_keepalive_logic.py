@@ -275,3 +275,46 @@ def test_a_confirmed_down_session_still_is_a_failure(kv, monkeypatch):
 
     assert health.ok is False
     assert health.detail == "the session is down"
+
+
+# ------------------------------------------------------------- OCR fallback ---
+def test_parse_ocr_countdown_reads_a_colon_timer(kv):
+    """The countdown is read from the window's pixels when UIA is blind."""
+    label, seconds, box = kv.parse_ocr_countdown(
+        [{"text": "0:18 left - click to reset", "bbox": (10, 20, 120, 24)}],
+    )
+    assert seconds == 18
+    assert label == "0:18 left - click to reset"
+    assert box == (10, 20, 120, 24)
+
+
+def test_parse_ocr_countdown_joins_split_items(kv):
+    """OCR splits one label into several items."""
+    label, seconds, box = kv.parse_ocr_countdown(
+        [
+            {"text": "0:07", "bbox": (10, 20, 40, 24)},
+            {"text": "left - click to reset", "bbox": (50, 20, 90, 24)},
+        ],
+    )
+    assert seconds == 7
+    assert box == (10, 20, 40, 24)
+    assert label
+
+
+def test_parse_ocr_countdown_ignores_unrelated_numbers(kv):
+    """"1.0 GB" is not a countdown - a dot only counts inside a timer label."""
+    assert kv.parse_ocr_countdown([{"text": "1.0 GB", "bbox": (0, 0, 10, 10)}]) == (None, None, None)
+    assert kv.parse_ocr_countdown([{"text": "Australia", "bbox": (0, 0, 10, 10)}]) == (None, None, None)
+
+
+def test_parse_ocr_countdown_accepts_a_dotted_timer_inside_a_label(kv):
+    """A dot is a timer when the label says so."""
+    label, seconds, _box = kv.parse_ocr_countdown(
+        [{"text": "0.18 left - click to reset", "bbox": (0, 0, 10, 10)}],
+    )
+    assert seconds == 18
+    assert label
+
+
+def test_parse_ocr_countdown_on_an_empty_picture(kv):
+    assert kv.parse_ocr_countdown([]) == (None, None, None)

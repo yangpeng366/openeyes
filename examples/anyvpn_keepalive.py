@@ -41,7 +41,8 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from openeyes import click_element, detect_elements, ensure_dpi_awareness, find_elements
+from openeyes import (click_element, click_xy, detect_elements, ensure_dpi_awareness,
+                      find_elements)
 from openeyes.core.lifecycle import app_state, ensure_app, restore_window
 from openeyes.core.recover import RecoveryReport, recover_session
 from openeyes.core.supervise import Health, Round, supervise
@@ -302,19 +303,102 @@ def relaunch_app(*, dry_run: bool = False, timeout: float = 20.0) -> bool:
     return bool(result.ok)
 
 
+# --- OCR fallback -------------------------------------------------------
+# The current Any VPN build exposes no UIA elements for the window content
+# (the frame is XAML), so the keepalive control cannot be found through the
+# accessibility tree - it reads as 22 unnamed elements. PrintWindow still
+# returns the window's own pixels even while another window covers it, and the
+# OCR backend reads those. So the control is located by reading the picture
+# instead of the tree - and without stealing focus.
+
+# A colon is a timer; a dot only counts when the label says so, so that
+# "1.0 GB" in the same picture is not mistaken for a countdown.
+OCR_COUNTDOWN_RE = re.compile(r"(\d{1,2})\s*:\s*(\d{2})")
+OCR_COUNTDOWN_DOTTED_RE = re.compile(r"(\d{1,2})\s*\.\s*(\d{2})")
+
+
+def parse_ocr_countdown(items):
+    """(label, seconds, box) of the free-session countdown in OCR items.
+
+    OCR splits one label into several items, so the items are also tried
+    joined together; the box is taken from whichever item carries the digits.
+    """
+    pairs = [(str(item.get("text") or ""), item.get("bbox")) for item in items]
+
+    def _match(text: str):
+        found = OCR_COUNTDOWN_RE.search(text)
+        if found:
+            return found
+        if re.search(r"left|reset|left\b", text, re.IGNORECASE):
+            return OCR_COUNTDOWN_DOTTED_RE.search(text)
+        return None
+
+    for text, box in pairs:
+        match = _match(text)
+        if match:
+            return text, int(match.group(1)) * 60 + int(match.group(2)), box
+    joined = " ".join(text for text, _ in pairs)
+    match = _match(joined)
+    if not match:
+        return None, None, None
+    seconds = int(match.group(1)) * 60 + int(match.group(2))
+    for text, box in pairs:
+        if match.group(1) in text:
+            return text, seconds, box
+    return joined, seconds, None
+
+
+def read_keepalive_via_ocr(hwnd: int):
+    """(label, countdown, box, image_size) read from the window's own pixels."""
+    try:
+        # Imported lazily: a machine without an OCR engine must still be able to
+        # run the loop on the accessibility tree alone.
+        from openeyes.backends.ocr import read_text
+        from openeyes.core.capture import capture_window_printwindow
+
+        image = capture_window_printwindow(hwnd)
+        if image is None:
+            return None, None, None, None
+        items = read_text(image)
+    except Exception:
+        return None, None, None, None
+    label, countdown, box = parse_ocr_countdown(items)
+    return label, countdown, box, getattr(image, "size", None)
+
+
+def ocr_reset_point(hwnd: int):
+    """Screen coords of the keepalive control, read from the picture."""
+    _label, _countdown, box, size = read_keepalive_via_ocr(hwnd)
+    if not box or not size:
+        return None
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    win_w = max(right - left, 1)
+    win_h = max(bottom - top, 1)
+    img_w, img_h = size
+    x, y, w, h = box
+    scale_x = win_w / max(int(img_w), 1)
+    scale_y = win_h / max(int(img_h), 1)
+    return int(left + (x + w / 2) * scale_x), int(top + (y + h / 2) * scale_y)
+
 def read_keepalive(hwnd: int):
-    """(label, countdown) of the keepalive button, or (None, None)."""
+    """(label, countdown) of the keepalive button, or (None, None).
+
+    The accessibility tree comes first. When it is blind - which it is for the
+    current Any VPN build - the window's own pixels are read instead.
+    """
     try:
         elems = detect_elements(hwnd)
     except Exception:
-        return None, None
-    hit = find_elements(elems, automation_id=RESET_AID)
-    if not hit:
-        hit = find_elements(elems, regex=RESET_NAME_RE, control_type="Button")
-    if not hit:
-        return None, None
-    label = hit[0].name or ""
-    return label, parse_countdown(label)
+        elems = None
+    if elems is not None:
+        hit = find_elements(elems, automation_id=RESET_AID)
+        if not hit:
+            hit = find_elements(elems, regex=RESET_NAME_RE, control_type="Button")
+        if hit:
+            label = hit[0].name or ""
+            return label, parse_countdown(label)
+    label, countdown, _box, _size = read_keepalive_via_ocr(hwnd)
+    return label, countdown
 
 
 
@@ -351,6 +435,17 @@ def renew(hwnd: int, *, dry_run: bool, retries: int,
             report = click_element(hwnd, name_regex=RESET_NAME_RE,
                                    control_type="Button", method=state["method"],
                                    dry_run=dry_run)
+        if not report.get("ok"):
+            # The accessibility tree is blind for this build, so the control is
+            # located in the window's own pixels and clicked by coordinates.
+            point = ocr_reset_point(hwnd)
+            if point:
+                x, y = point
+                if not dry_run:
+                    click_xy(x, y)
+                report = {"ok": True, "method": "ocr-pixel",
+                          "name": f"ocr@{x},{y}", "center": (x, y),
+                          "error": None}
         state["last"] = (f"method={report.get('method')} "
                          f"name={report.get('name')!r} "
                          f"center={report.get('center')} err={report.get('error')}")
