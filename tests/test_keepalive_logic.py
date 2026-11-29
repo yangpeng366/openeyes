@@ -223,3 +223,55 @@ def test_a_dry_run_never_launches_the_app(kv, monkeypatch):
 
     assert kv.main() == 0
     assert acted == []
+
+# ------------------------------------------- unknown UI state vs. tunnel ---
+def test_read_session_state_reports_unknown_when_the_control_is_missing(kv,
+                                                                     monkeypatch):
+    """No keepalive control on screen is "unknown", never "down".
+
+    The current Any VPN build shows its landing page even while the tunnel
+    is carrying traffic. Calling that "down" makes the loop reconnect a
+    healthy session.
+    """
+    monkeypatch.setattr(kv, "find_anyvpn_window", lambda: 1234)
+    monkeypatch.setattr(kv, "show_without_focus", lambda _hwnd: None)
+    monkeypatch.setattr(kv, "read_keepalive", lambda _hwnd: (None, None))
+
+    state = kv.read_session_state()
+
+    assert state.app_up is True
+    assert state.session_up is None
+    assert "unknown" in state.detail
+
+
+def test_an_unknown_ui_with_a_live_tunnel_is_not_a_failure(kv, monkeypatch):
+    """The network is the truth: a live tunnel means do not act."""
+    monkeypatch.setattr(kv, "tunnel_alive", lambda **_kw: (True, "probe -> 204"))
+    state = kv.SessionState(app_up=True, hwnd=1, session_up=None)
+
+    health = kv.decide_health(state, trigger=10, interval=20)
+
+    assert health.ok is True
+    assert "not acting" in health.detail
+
+
+def test_an_unknown_ui_with_a_dead_tunnel_is_a_failure(kv, monkeypatch):
+    """Unknown UI *and* no tunnel: then, and only then, it is a problem."""
+    monkeypatch.setattr(kv, "tunnel_alive", lambda **_kw: (False, "probe -> timeout"))
+    state = kv.SessionState(app_up=True, hwnd=1, session_up=None)
+
+    health = kv.decide_health(state, trigger=10, interval=20)
+
+    assert health.ok is False
+    assert "tunnel does not answer" in health.detail
+
+
+def test_a_confirmed_down_session_still_is_a_failure(kv, monkeypatch):
+    """A positively observed down session keeps its old verdict."""
+    monkeypatch.setattr(kv, "tunnel_alive", lambda **_kw: (True, "probe -> 204"))
+    state = kv.SessionState(app_up=True, hwnd=1, session_up=False)
+
+    health = kv.decide_health(state, trigger=10, interval=20)
+
+    assert health.ok is False
+    assert health.detail == "the session is down"

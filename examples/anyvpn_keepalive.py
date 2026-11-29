@@ -137,6 +137,41 @@ def should_connect(*, has_keepalive_button: bool, bootstrap: bool) -> bool:
     return (not has_keepalive_button) and bootstrap
 
 
+#: Endpoints that only answer when the tunnel is carrying foreign traffic.
+#: github.com is deliberately not among them: it answers from the office
+#: network even when the VPN is down, so it cannot tell the two apart.
+TUNNEL_PROBES = (
+    "https://www.gstatic.com/generate_204",
+    "https://cp.cloudflare.com/generate_204",
+    "https://www.google.com/generate_204",
+)
+
+
+def tunnel_alive(timeout: float = 6.0) -> tuple[bool, str]:
+    """Whether the tunnel is actually carrying traffic.
+
+    The window is a hint; the network is the truth. Any HTTP answer at all
+    (even a 4xx) proves the route is open, so only a connection error or a
+    timeout counts as "down".
+    """
+    import urllib.error
+    import urllib.request
+
+    last = "no probe answered"
+    for url in TUNNEL_PROBES:
+        try:
+            request = urllib.request.Request(
+                url, method="GET", headers={"User-Agent": "openeyes-anyvpn-keepalive"}
+            )
+            with urllib.request.urlopen(request, timeout=timeout) as resp:
+                return True, f"{url} -> {resp.status}"
+        except urllib.error.HTTPError as exc:
+            # The host answered - the route is open.
+            return True, f"{url} -> HTTP {exc.code}"
+        except Exception as exc:
+            last = f"{url} -> {exc.__class__.__name__}"
+    return False, last
+
 class SessionState(NamedTuple):
     """What one read of Any VPN shows - and nothing else.
 
@@ -146,7 +181,7 @@ class SessionState(NamedTuple):
 
     app_up: bool
     hwnd: int | None = None
-    session_up: bool = False
+    session_up: bool | None = False
     countdown: int | None = None
     detail: str = ""
 
@@ -166,8 +201,15 @@ def read_session_state() -> SessionState:
     show_without_focus(hwnd)
     label, countdown = read_keepalive(hwnd)
     if label is None:
-        return SessionState(app_up=True, hwnd=hwnd, session_up=False,
-                            detail="the app is up but the session is down")
+        # No keepalive control on screen: the app is up, but we cannot see a
+        # session. That is "unknown", not "down". The current Any VPN build
+        # shows its Free License landing page (Secure my connection) even while
+        # the tunnel is carrying traffic, and treating that as "down" makes the
+        # loop click "Secure my connection" on a live session - bouncing the
+        # very connection it was supposed to protect.
+        return SessionState(app_up=True, hwnd=hwnd, session_up=None,
+                            detail="the app is up but the keepalive control is "
+                                   "not on screen (state unknown)")
     return SessionState(app_up=True, hwnd=hwnd, session_up=True,
                         countdown=countdown,
                         detail=f"timer {countdown}s left")
@@ -183,6 +225,16 @@ def decide_health(state: SessionState, *, trigger: int,
     """
     if not state.app_up:
         return Health(ok=False, due_in=0.0, detail="Any VPN is not running")
+    if state.session_up is None:
+        # Unknown: the UI does not show a keepalive control. Ask the network.
+        alive, detail = tunnel_alive()
+        if alive:
+            return Health(ok=True, due_in=interval,
+                          detail="the keepalive control is not on screen but the "
+                                 f"tunnel answers ({detail}) - not acting")
+        return Health(ok=False, due_in=0.0,
+                      detail="the keepalive control is not on screen and the "
+                             f"tunnel does not answer ({detail})")
     if not state.session_up:
         return Health(ok=False, due_in=0.0, detail="the session is down")
     countdown = state.countdown
@@ -484,6 +536,17 @@ def main() -> int:
     def supervisor_act() -> dict:
         """The action: recover a dropped session, or renew a live one."""
         state = read_session_state()
+        if state.app_up and state.session_up is None:
+            # Unknown UI state: only touch the network when the tunnel is
+            # really down. A live tunnel must never be "recovered" - the
+            # recovery path clicks "Secure my connection", which restarts a
+            # working session.
+            alive, detail = tunnel_alive()
+            if alive:
+                return {"ok": True, "method": "none", "verdict": "no-op",
+                        "detail": "the UI shows no keepalive control but the "
+                                  f"tunnel answers ({detail}); not acting"}
+            state = state._replace(session_up=False)
         if not state.app_up or not state.session_up:
             # The session is gone: launch -> reconnect -> stable, inside
             # one budget. The renewal follows in the next round.
@@ -528,6 +591,12 @@ def main() -> int:
             return {"ok": False, "method": "none", "verdict": "dry-run-recover",
                     "detail": "Any VPN is not running; a run would launch it, "
                               "reconnect and wait for the session"}
+        if state.session_up is None:
+            alive, detail = tunnel_alive()
+            if alive:
+                return {"ok": True, "method": "none", "verdict": "dry-run-no-op",
+                        "detail": "the UI shows no keepalive control but the "
+                                  f"tunnel answers ({detail}); a run would not act"}
         if not state.session_up:
             return {"ok": False, "method": "none", "verdict": "dry-run-recover",
                     "detail": "the session is down; a run would reconnect and "
