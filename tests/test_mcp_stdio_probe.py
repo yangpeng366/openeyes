@@ -18,7 +18,8 @@ def _probe_module():
     return module
 
 
-def test_mcp_stdio_probe_passes():
+def _run_probe() -> dict:
+    """Run the probe end-to-end and return its stdout receipt."""
     result = subprocess.run(
         [sys.executable, "examples/mcp-stdio-probe.py"],
         cwd=ROOT,
@@ -30,7 +31,20 @@ def test_mcp_stdio_probe_passes():
     )
 
     assert result.returncode == 0, result.stderr or result.stdout
-    payload = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+READY_RECEIPT_KEYS = {"ready", "protocol", "tool_count", "tool_names", "tool_calls"}
+
+TOOL_CALL_KEYS = {
+    "browser_type": {"sent", "dry_run", "would_send_chars"},
+    "browser_shot": {"captured", "dry_run", "path"},
+    "browser_exec": {"executed", "dry_run", "would_execute"},
+}
+
+
+def test_mcp_stdio_probe_passes():
+    payload = _run_probe()
     assert payload["ready"] is True
     assert payload["tool_count"] == 24
 
@@ -54,6 +68,26 @@ def test_mcp_stdio_probe_passes():
         "dry_run": True,
         "would_execute": True,
     }
+
+
+def test_ready_receipt_key_set_is_pinned():
+    """The success receipt's shape is a contract, not a superset.
+
+    A downstream consumer reads ``tool_calls[<verb>]`` by name; a key added
+    here (or a verb quietly renamed) changes that contract silently because
+    nothing else notices. The full key set is pinned at all three levels - the
+    receipt, the verb table, and each verb's fields - so an addition has to be
+    a deliberate edit to this test. ``roi`` stays absent for the same reason
+    ``_starved_receipt`` keeps it absent: this probe issues no anchor call.
+    """
+    payload = _run_probe()
+
+    assert set(payload) == READY_RECEIPT_KEYS
+    assert set(payload["tool_calls"]) == set(TOOL_CALL_KEYS)
+    for verb, keys in TOOL_CALL_KEYS.items():
+        assert set(payload["tool_calls"][verb]) == keys, verb
+    assert "roi" not in json.dumps(payload)
+    assert "error" not in payload
 
 
 def test_starved_receipt_names_the_verbs_that_never_answered():
