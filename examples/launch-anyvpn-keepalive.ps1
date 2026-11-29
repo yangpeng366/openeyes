@@ -20,6 +20,16 @@ $ProjectDir = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $Script = Join-Path $ProjectDir "examples\anyvpn_keepalive.py"
 $DisconnectScript = Join-Path $ProjectDir "examples\anyvpn_disconnect.py"
 
+# Import the openeyes package that sits next to this script, not the editable
+# install: the editable one resolves through the E: junction, so the keepalive
+# would die with the drive. PYTHONPATH is consulted before the editable
+# finder, so this wins wherever the launcher is published.
+if ($env:PYTHONPATH) {
+    $env:PYTHONPATH = "$ProjectDir$([IO.Path]::PathSeparator)$env:PYTHONPATH"
+} else {
+    $env:PYTHONPATH = $ProjectDir
+}
+
 if ($Help) {
     Write-Host "OpenEyes AnyVPN Keepalive launcher (toggle)" -ForegroundColor Cyan
     Write-Host ""
@@ -67,7 +77,8 @@ if (-not $DryRun) {
     $pyArgs += "--go"
     $pyArgs += "--bootstrap"   # 掉线时自动重连 (会改变网络路由, 所以是显式开关)
 }
-if ($DryRun)     { $pyArgs += "--dry-run" }
+# The script is dry-run by default (it only acts with --go); there is no
+# --dry-run flag, and passing one made argparse abort the launcher.
 if ($Screenshot) { $pyArgs += "--screenshot-dir"; $pyArgs += "shots\anyvpn" }
 $pyArgs += "--interval"; $pyArgs += "$Interval"
 $pyArgs += "--trigger";  $pyArgs += "$Trigger"
