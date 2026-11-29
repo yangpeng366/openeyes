@@ -1,8 +1,10 @@
 import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,6 +107,77 @@ def test_starved_receipt_carries_no_roi_clause():
     receipt = module._starved_receipt([], budget=15.0, stderr="")
 
     assert set(receipt) == {"ready", "error", "error_type", "missing", "stderr"}
+    assert "roi" not in json.dumps(receipt)
+
+
+def test_except_receipt_falls_back_to_class_name_when_str_is_empty(monkeypatch, capsys):
+    """The failure path always reports something, exits 2, and carries no ``roi``.
+
+    ``str(OSError())`` is empty, so ``{"error": str(exc)}`` used to hand a
+    reader a blank string exactly when the probe had failed - the one moment
+    the field matters. The receipt now falls back to the class name, keeps a
+    non-empty message when the exception has one, exits 2 in both cases, and
+    stays free of the ``roi`` clause this window-free probe never produces.
+    """
+    module = _probe_module()
+
+    class _Stdin:
+        def __init__(self, exc):
+            self.exc = exc
+            self.payload = ""
+
+        def write(self, text):
+            raise self.exc
+
+        def flush(self):
+            pass
+
+    class _Process:
+        """Just enough of ``subprocess.Popen`` to reach the except branch."""
+
+        def __init__(self, stdin):
+            self.stdin = stdin
+            self.stdout = io.StringIO("")
+            self.stderr = io.StringIO("")
+            self.returncode = 0
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):  # pragma: no cover - poll() reports it stopped
+            self.returncode = -15
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    def _fail_with(exc):
+        monkeypatch.setattr(
+            module,
+            "subprocess",
+            types.SimpleNamespace(
+                Popen=lambda *args, **kwargs: _Process(_Stdin(exc)),
+                TimeoutExpired=subprocess.TimeoutExpired,
+                PIPE=subprocess.PIPE,
+            ),
+        )
+        code = module.main()
+        return code, json.loads(capsys.readouterr().out)
+
+    code, receipt = _fail_with(OSError())
+
+    assert code == 2
+    assert receipt["ready"] is False
+    assert receipt["error"] == "OSError"
+    assert receipt["error_type"] == "OSError"
+    assert set(receipt) == {"ready", "error", "error_type", "stderr"}
+    assert "roi" not in json.dumps(receipt)
+
+    # A message that exists is not replaced by the class name.
+    code, receipt = _fail_with(OSError("broken pipe"))
+
+    assert code == 2
+    assert receipt["error"] == "broken pipe"
+    assert receipt["error_type"] == "OSError"
     assert "roi" not in json.dumps(receipt)
 
 
