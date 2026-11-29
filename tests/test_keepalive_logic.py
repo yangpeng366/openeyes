@@ -318,3 +318,22 @@ def test_parse_ocr_countdown_accepts_a_dotted_timer_inside_a_label(kv):
 
 def test_parse_ocr_countdown_on_an_empty_picture(kv):
     assert kv.parse_ocr_countdown([]) == (None, None, None)
+
+
+def test_match_connect_label_finds_the_button_in_ocr_items(kv):
+    """With UIA blind, the button is found in the picture."""
+    label, box = kv.match_connect_label(
+        [{"text": "Secure my connection", "bbox": (230, 657, 189, 23)}],
+    )
+    assert label == "Secure my connection"
+    assert box == (230, 657, 189, 23)
+
+
+def test_match_connect_label_sees_a_live_session(kv):
+    """"Disconnect" means a session is up - the click must be refused."""
+    label, _box = kv.match_connect_label([{"text": "Disconnect", "bbox": (0, 0, 10, 10)}])
+    assert label == "Disconnect"
+
+
+def test_match_connect_label_on_a_picture_without_the_button(kv):
+    assert kv.match_connect_label([{"text": "Free License", "bbox": (0, 0, 10, 10)}]) == (None, None)

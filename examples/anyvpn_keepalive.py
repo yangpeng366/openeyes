@@ -75,8 +75,19 @@ APP_AUMID_ID = r"AnywaySoftInc.AnyVPN_0qkrc2qacwvfm!App"
 # Microsoft Store (MSIX) package, so the frame window's class is
 # ApplicationFrameWindow.
 WINDOW_TITLE = "Any VPN"
-WINDOW_CLASS = "ApplicationFrameWindow"
+# The MSIX package puts the app behind a shell frame. Two windows carry the
+# title "Any VPN":
+#   ApplicationFrameWindow      - the shell frame, owned by
+#                                 ApplicationFrameHost.exe. It is minimised and
+#                                 its accessibility tree is empty: everything the
+#                                 keepalive needs lives in the other window.
+#   Windows.UI.Core.CoreWindow - the app's own window, owned by VpnGui.exe.
+# The app's window is the one to read and click.
+WINDOW_CLASS = "Windows.UI.Core.CoreWindow"
+WINDOW_CLASSES = ("Windows.UI.Core.CoreWindow", "ApplicationFrameWindow")
 PROCESS_NAME = "Any VPN.exe"
+# The process the app actually runs under, newest build first.
+APP_PROCESS_NAMES = ("VpnGui.exe", "Any VPN.exe")
 
 COUNTDOWN_RE = re.compile(r"(\d+):(\d+)\s*left", re.IGNORECASE)
 
@@ -254,12 +265,39 @@ def decide_health(state: SessionState, *, trigger: int,
 
 
 def find_anyvpn_window() -> int | None:
-    """hwnd of the Any VPN frame window, or None when the app is not up.
+    """hwnd of Any VPN's own window, or None when the app is not up.
 
-    The lookup itself lives in openeyes.core.lifecycle: the app-state
-    tier separates "the process is gone" from "the window is gone",
-    which is exactly the distinction a keepalive loop has to make.
+    The title "Any VPN" is carried by two windows: the MSIX shell frame
+    (ApplicationFrameHost.exe, minimised, empty accessibility tree) and the
+    app's own window (VpGui.exe). Only the second one holds the session UI,
+    so it is preferred - the frame is the fallback for older builds.
     """
+    from openeyes.backends.lifecycle import _process_name_of
+    import win32process
+
+    candidates = []
+
+    def collect(hwnd, _lparam):
+        try:
+            if win32gui.GetClassName(hwnd) not in WINDOW_CLASSES:
+                return True
+            if WINDOW_TITLE.lower() not in (win32gui.GetWindowText(hwnd) or "").lower():
+                return True
+            _tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+            owner = (_process_name_of(pid) or "").lower()
+            is_app = any(owner == hint.lower() for hint in APP_PROCESS_NAMES)
+            is_app_class = win32gui.GetClassName(hwnd) == WINDOW_CLASS
+            minimised = bool(win32gui.IsIconic(hwnd))
+            candidates.append((is_app, is_app_class, not minimised, hwnd))
+        except Exception:
+            pass
+        return True
+
+    win32gui.EnumWindows(collect, None)
+    if candidates:
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        return candidates[0][3]
+
     state = app_state(title_contains=WINDOW_TITLE,
                       class_name=WINDOW_CLASS,
                       process_name=PROCESS_NAME)
@@ -379,6 +417,47 @@ def ocr_reset_point(hwnd: int):
     scale_x = win_w / max(int(img_w), 1)
     scale_y = win_h / max(int(img_h), 1)
     return int(left + (x + w / 2) * scale_x), int(top + (y + h / 2) * scale_y)
+
+# The connect button carries "Secure my connection" while the app is idle and
+# "Disconnect" while a session is up. Clicking the second one would kill the
+# session, so the label is read before the click - and with UIA blind, it is
+# read from the picture.
+OCR_CONNECT_RE = re.compile(r"(secure my connection|disconnect)", re.IGNORECASE)
+
+
+def match_connect_label(items):
+    """(label, bbox) of the connect/disconnect button in OCR items."""
+    for item in items:
+        text = str(item.get("text") or "")
+        if OCR_CONNECT_RE.search(text):
+            return text, item.get("bbox")
+    return None, None
+
+
+def read_connect_button_via_ocr(hwnd: int):
+    """(label, screen_point) of the connect button, read from the pixels."""
+    try:
+        from openeyes.backends.ocr import read_text
+        from openeyes.core.capture import capture_window_printwindow
+
+        image = capture_window_printwindow(hwnd)
+        if image is None:
+            return None, None
+        label, box = match_connect_label(read_text(image))
+    except Exception:
+        return None, None
+    if not label or not box:
+        return label, None
+    try:
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        img_w, img_h = image.size
+        win_w = max(right - left, 1)
+        win_h = max(bottom - top, 1)
+        x, y, w, h = box
+        return label, (int(left + (x + w / 2) * win_w / max(int(img_w), 1)),
+                       int(top + (y + h / 2) * win_h / max(int(img_h), 1)))
+    except Exception:
+        return label, None
 
 def read_keepalive(hwnd: int):
     """(label, countdown) of the keepalive button, or (None, None).
@@ -511,6 +590,18 @@ def connect(hwnd: int, *, dry_run: bool) -> tuple[bool, str]:
     if not report.get("ok"):
         report = click_element(hwnd, name_contains="Secure my connection",
                                control_type="Button", method="auto", dry_run=dry_run)
+    if not report.get("ok"):
+        # UIA is blind for this build: read the button from the pixels and act
+        # on what it says - "Disconnect" means a session is up, so refuse.
+        label, point = read_connect_button_via_ocr(hwnd)
+        if label and "disconnect" in label.lower():
+            return False, (f"refused to click: the button says {label!r} "
+                           f"(a session is already up)")
+        if point:
+            if not dry_run:
+                click_xy(*point)
+            report = {"ok": True, "method": "ocr-pixel", "name": label,
+                      "center": point, "error": None}
     return bool(report.get("ok")), (f"method={report.get('method')} "
                                     f"name={report.get('name')!r} "
                                     f"err={report.get('error')}")
