@@ -53,6 +53,16 @@ versioning: [Semantic Versioning](https://semver.org/).
   reintroduces `text=True` / `universal_newlines`.
 
 ### Changed
+- **The stdio probe's success receipt is pinned by value, not only by key.**
+  `test_ready_receipt_key_set_is_pinned` pinned the key sets, but `protocol` and
+  the ordered `tool_names` list were only ever compared inside the probe, so a
+  transport string change or a tool rename/reorder left the receipt and the count
+  intact. Both are now literals in the test (`READY_TOOL_NAMES`, checked against
+  `tool_count`), and a temporary `protocol: "stdio-v2"` / extra top-level key makes
+  the test fail. The stale `tool_count` numbers a reader uses as acceptance
+  (`CONTRIBUTING.md`, `examples/README.md`, `docs/capability-contract.md`,
+  `docs/dsh-web-acceptance.md`) are corrected to 24, and the README now names the
+  three dry-run `tools/call` verbs instead of two.
 - **A padded `anchor wait` that times out now says what the pad narrowed.** The success line grew a
   `roi pad=... applied=n/m frame=x% ...` clause earlier, but the timeout line still read only
   `X did not become present within Ns (M polls)`, so a pad's saving disappeared exactly in the case a

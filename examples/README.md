@@ -359,13 +359,13 @@ leave a verified PNG, never a receipt.
 
 ### mcp-stdio-probe.py
 
-Boots the repository-local MCP server directly, sends `initialize` + `initialized` notification + `tools/list`, and exits. Run this before the dsh web acceptance to isolate the Python/MCP mount from the dsh tool-dispatch layer:
+Boots the repository-local MCP server directly, sends `initialize` + `initialized` notification + `tools/list`, then runs `browser_type`, `browser_shot` and `browser_exec` as `tools/call` requests in dry-run mode, and exits. Run this before the dsh web acceptance to isolate the Python/MCP mount from the dsh tool-dispatch layer:
 
 ```powershell
 python examples\mcp-stdio-probe.py
 ```
 
-Output: `ready:true`, `tool_count:13`. Exits `0`.
+Output: `ready:true`, `protocol:stdio`, `tool_count:24`, and a `tool_calls` map with one entry per dry-run verb. Exits `0`. A stalled read exits `2` with a receipt naming the verbs that never answered.
 
 ### dsh-fetch-stall-probe.py
 

@@ -150,7 +150,7 @@ Add
 ## Acceptance sequence
 
 1. Send MCP `initialize`, then the initialized notification.
-2. Call `tools/list` and require exactly the 19 names in the matrix above.
+2. Call `tools/list` and require exactly the 24 names in the matrix above.
 3. Call `browser_click` with a selector and no `go` field; require `clicked: false`, `would_click: true`, and a resolved target. When the browser has multiple page targets, include `url_contains` for the disposable page so resolution is deterministic rather than relying on the first tab.
 4. Verify no application state changed during step 3.
 
