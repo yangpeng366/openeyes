@@ -288,13 +288,15 @@ def find_anyvpn_window() -> int | None:
             is_app = any(owner == hint.lower() for hint in APP_PROCESS_NAMES)
             is_app_class = win32gui.GetClassName(hwnd) == WINDOW_CLASS
             minimised = bool(win32gui.IsIconic(hwnd))
-            candidates.append((is_app, is_app_class, not minimised, hwnd))
+            candidates.append((not minimised, is_app, is_app_class, hwnd))
         except Exception:
             pass
         return True
 
     win32gui.EnumWindows(collect, None)
     if candidates:
+        # Visible first: a minimised window does not paint, so it cannot be read.
+        # Among the visible ones, the app's own window beats the MSIX shell frame.
         candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
         return candidates[0][3]
 
@@ -434,30 +436,54 @@ def match_connect_label(items):
     return None, None
 
 
+def _screen_crop(hwnd: int):
+    """The screen pixels the window covers, plus the crop origin."""
+    from openeyes import capture_screen
+
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    screen = capture_screen()
+    return screen.crop((max(left, 0), max(top, 0), max(right, 0), max(bottom, 0))), (left, top)
+
+
 def read_connect_button_via_ocr(hwnd: int):
-    """(label, screen_point) of the connect button, read from the pixels."""
+    """(label, screen_point) of the connect button.
+
+    The point comes from a *screen* crop of the window: a crop origin is a
+    screen coordinate, so the box needs no scaling - the window rectangle and
+    the printed image do not line up exactly, and scaling them put the click
+    ~40px below the button. The crop is only trusted when it really shows Any
+    VPN, because the window may be covered by another one.
+    """
     try:
         from openeyes.backends.ocr import read_text
-        from openeyes.core.capture import capture_window_printwindow
 
-        image = capture_window_printwindow(hwnd)
-        if image is None:
-            return None, None
-        label, box = match_connect_label(read_text(image))
+        # A pixel click only lands when the window is the one on top. A
+        # background process cannot take the foreground (Windows refuses),
+        # so the window is lifted to the top of the z-order instead - that
+        # does not steal focus, and the crop below then really shows Any VPN.
+        # The UIA path above needs none of this, which is why reading never
+        # moves the user's windows around.
+        topmost = False
+        try:
+            win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+                                   win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            topmost = True
+        except Exception:
+            pass
+        time.sleep(0.8)
+        crop, (left, top) = _screen_crop(hwnd)
+        items = read_text(crop)
     except Exception:
         return None, None
+    label, box = match_connect_label(items)
     if not label or not box:
         return label, None
-    try:
-        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-        img_w, img_h = image.size
-        win_w = max(right - left, 1)
-        win_h = max(bottom - top, 1)
-        x, y, w, h = box
-        return label, (int(left + (x + w / 2) * win_w / max(int(img_w), 1)),
-                       int(top + (y + h / 2) * win_h / max(int(img_h), 1)))
-    except Exception:
-        return label, None
+    blob = " ".join(str(item.get("text") or "") for item in items).lower()
+    if "vpn" not in blob:
+        # Something else is on top of the window; the coordinates would be wrong.
+        return None, None
+    x, y, w, h = box
+    return label, (int(left + x + w / 2), int(top + y + h / 2))
 
 def read_keepalive(hwnd: int):
     """(label, countdown) of the keepalive button, or (None, None).
