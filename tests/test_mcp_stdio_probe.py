@@ -36,6 +36,38 @@ def _run_probe() -> dict:
 
 READY_RECEIPT_KEYS = {"ready", "protocol", "tool_count", "tool_names", "tool_calls"}
 
+# The ordered name list is part of the receipt contract, not a by-product of the
+# count: a host that zips names with per-tool receipts, or branches on the
+# position of a tool, breaks on a rename or a reorder while ``tool_count`` stays
+# put. Pinned as a literal so adding, renaming, dropping or reordering a tool is
+# a deliberate edit here, next to the readiness gate it feeds.
+READY_TOOL_NAMES = [
+    "list_windows",
+    "capture_window",
+    "detect_elements",
+    "click",
+    "grid",
+    "hotkey",
+    "type_text",
+    "browser_launch",
+    "browser_tabs",
+    "browser_scan",
+    "browser_click",
+    "browser_type",
+    "browser_exec",
+    "browser_shot",
+    "resolve_elements",
+    "vision_detect",
+    "app_ensure",
+    "click_by_id",
+    "act_and_verify",
+    "native_surfaces",
+    "anchor_probe",
+    "anchor_wait",
+    "scene_describe",
+    "record_replay",
+]
+
 TOOL_CALL_KEYS = {
     "browser_type": {"sent", "dry_run", "would_send_chars"},
     "browser_shot": {"captured", "dry_run", "path"},
@@ -47,6 +79,8 @@ def test_mcp_stdio_probe_passes():
     payload = _run_probe()
     assert payload["ready"] is True
     assert payload["tool_count"] == 24
+    assert payload["protocol"] == "stdio"
+    assert payload["tool_names"] == READY_TOOL_NAMES
 
     type_call = payload["tool_calls"]["browser_type"]
     assert type_call == {
@@ -79,10 +113,17 @@ def test_ready_receipt_key_set_is_pinned():
     receipt, the verb table, and each verb's fields - so an addition has to be
     a deliberate edit to this test. ``roi`` stays absent for the same reason
     ``_starved_receipt`` keeps it absent: this probe issues no anchor call.
+
+    The two scalar fields are pinned by value too: ``protocol`` is what a host
+    branches on to pick a transport, and ``tool_names`` is ordered, so a rename
+    or a reorder would leave both the key set and the count untouched.
     """
     payload = _run_probe()
 
     assert set(payload) == READY_RECEIPT_KEYS
+    assert payload["protocol"] == "stdio"
+    assert payload["tool_names"] == READY_TOOL_NAMES
+    assert payload["tool_count"] == len(READY_TOOL_NAMES)
     assert set(payload["tool_calls"]) == set(TOOL_CALL_KEYS)
     for verb, keys in TOOL_CALL_KEYS.items():
         assert set(payload["tool_calls"][verb]) == keys, verb
