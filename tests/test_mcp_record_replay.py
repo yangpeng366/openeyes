@@ -482,3 +482,112 @@ class _ActivatingBackend:
 
     def probe(self, spec, *, hwnd=0):
         return {"found": self.present, "observed": f"present={self.present}"}
+
+
+# ---------------------------------------------------------------------------
+# ``sent`` on every failed step: delivery is readable per step
+# ---------------------------------------------------------------------------
+
+def test_a_failed_step_says_whether_it_was_sent(tmp_path, monkeypatch):
+    """Delivered but unproven, or never sent: the step itself must say which.
+
+    ``failed`` mixes two different facts - the input arrived and the effect
+    was not observed, or the input never left the process at all. The summary
+    counts that split, but a caller reading one failure has only the step, so
+    the step has to carry the flag itself.
+    """
+    path, _ = _write_click_trajectory(tmp_path)
+    _capture_replayer(monkeypatch, _NoEffectBackend())
+
+    payload = record_replay_payload(_live_args(path))
+
+    assert payload["ok"] is False
+    assert [s["index"] for s in payload["failed_steps"]] == [0, 1]
+    # the click left the process; only the effect was never observed
+    assert all(s["sent"] is True for s in payload["failed_steps"])
+    assert all(s["activation"] is None for s in payload["failed_steps"])
+    # and the aggregate agrees with the per-step flags
+    assert payload["summary"]["delivered"] == 2
+    assert payload["summary"]["not_delivered"] == 0
+
+
+def test_a_failed_step_that_was_never_sent_says_so(tmp_path, monkeypatch):
+    """A refused window: the input never left the process, and says so."""
+    path, _ = _write_click_trajectory(tmp_path)
+    _capture_replayer(monkeypatch, _ActivatingBackend(activate_ok=False))
+
+    payload = record_replay_payload(_live_args(path, activate=True))
+
+    assert payload["ok"] is False
+    assert [s["index"] for s in payload["failed_steps"]] == [0, 1]
+    assert all(s["sent"] is False for s in payload["failed_steps"])
+    assert all(s["activation"]["ok"] is False for s in payload["failed_steps"])
+    assert payload["summary"]["delivered"] == 0
+    assert payload["summary"]["not_delivered"] == 2
+
+
+def test_failed_steps_distinguish_delivered_but_unproven_from_never_sent(
+        tmp_path, monkeypatch):
+    """The two failure kinds must not read alike.
+
+    Same trajectory, same status, same ``failed`` count - only ``sent``
+    separates them. Without it a caller cannot tell "the click landed but
+    nothing happened" from "the click never happened", and the second one
+    invites a retry that will fail the same way.
+    """
+    path, _ = _write_click_trajectory(tmp_path)
+
+    _capture_replayer(monkeypatch, _NoEffectBackend())
+    delivered = record_replay_payload(_live_args(path))
+    _capture_replayer(monkeypatch, _ActivatingBackend(activate_ok=False))
+    refused = record_replay_payload(_live_args(path, activate=True))
+
+    # identical on every other axis a reader would use
+    assert delivered["summary"]["failed"] == refused["summary"]["failed"]
+    assert ([a["status"] for a in delivered["actions"]]
+            == [a["status"] for a in refused["actions"]])
+    # the one fact that differs
+    assert [s["sent"] for s in delivered["failed_steps"]] == [True, True]
+    assert [s["sent"] for s in refused["failed_steps"]] == [False, False]
+
+
+def test_every_failed_step_carries_a_boolean_sent_flag(tmp_path, monkeypatch):
+    """Contract: the key is always there, and always a bool.
+
+    A missing key reads as ``None`` - neither delivered nor refused - so a
+    caller would have to special-case it, and ``None`` would blur the very
+    distinction the flag exists to draw.
+    """
+    path, _ = _write_click_trajectory(tmp_path)
+
+    _capture_replayer(monkeypatch, _NoEffectBackend())
+    delivered = record_replay_payload(_live_args(path))
+    _capture_replayer(monkeypatch, _ActivatingBackend(activate_ok=False))
+    refused = record_replay_payload(_live_args(path, activate=True))
+
+    for payload in (delivered, refused):
+        assert payload["failed_steps"]
+        for step in payload["failed_steps"]:
+            assert "sent" in step
+            assert isinstance(step["sent"], bool)
+
+
+def test_call_tool_carries_sent_on_the_failed_steps(tmp_path, monkeypatch):
+    """Over the real MCP envelope the flag survives.
+
+    The envelope is what a client actually reads; a flag that lived only in
+    the payload builder would be lost in transit.
+    """
+    pytest.importorskip("mcp")
+    import openeyes.mcp.server as mcp_server
+
+    path, _ = _write_click_trajectory(tmp_path)
+    _capture_replayer(monkeypatch, _ActivatingBackend(activate_ok=False))
+
+    result = asyncio.run(mcp_server.call_tool(
+        "record_replay", _live_args(path, activate=True),
+    ))
+    payload = json.loads(result[0].text)
+
+    assert payload["ok"] is False
+    assert [s["sent"] for s in payload["failed_steps"]] == [False, False]

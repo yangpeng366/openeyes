@@ -272,7 +272,12 @@ eyes focus --window <hwnd> --go                                # 手工只激活
 `record_replay(trajectory_path, live=false, activate=false, retries=2, timeout=2.0, interval=0.1)`
 返回 `report.to_dict()` 外加 `ok`（无 failed 即为 `true`）与 `failed_steps`
 （每个失败步骤的 `index` / `action` / `reason` / `error` / `activation`）。`actions[]` 原样保留，
+（每个失败步骤的 `index` / `action` / `reason` / `error` / `activation` / `sent`）。`actions[]` 原样保留，
 失败明细不会被摘要覆盖。参数错误与读不到文件时返回 `{"error": ..., "tool": "record_replay"}`。
+
+`failed_steps[]` 每步的 `sent` 把两种 failed 分开：`sent=true` 是**已送达未生效**（输入已出进程，
+效果没被观测到）；`sent=false` 是**从未送出**（如窗口拒绝激活，输入根本没发）。只看 `status=failed`
+分不出这两者——前者未必无解，后者重试必然同样失败。
 
 `activate` 契约：`live=false` 时强制不激活（dry-run 不会把任何窗口提到前台，`activation` 恒为 `null`）；
 `live=true, activate=true` 时每个 `hwnd` 每次回放只激活一次，激活失败则该步 `sent=false` 并直接判 failed，

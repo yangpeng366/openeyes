@@ -97,6 +97,17 @@ versioning: [Semantic Versioning](https://semver.org/).
   `test_a_dry_run_never_activates_even_when_asked`, `test_live_activation_is_opt_in`,
   `test_live_activate_activates_once_per_hwnd`,
   `test_a_refused_activation_reaches_failed_steps_with_its_receipt`.
+- **A failed `record_replay` step now says whether it was sent.** `failed_steps[]` reported
+  `index` / `action` / `reason` / `error` / `activation`, so a caller holding a single failure could
+  still not tell "the input arrived and the effect was not observed" from "the input never left the
+  process" - both read as `status=failed`, and `summary.delivered` counts only the aggregate. Each
+  entry now carries `sent`, copied from the action and coerced to bool so the key is always present:
+  `sent=true` is delivered-but-unproven, `sent=false` never sent. Tests:
+  `test_a_failed_step_says_whether_it_was_sent`,
+  `test_a_failed_step_that_was_never_sent_says_so`,
+  `test_failed_steps_distinguish_delivered_but_unproven_from_never_sent`,
+  `test_every_failed_step_carries_a_boolean_sent_flag`,
+  `test_call_tool_carries_sent_on_the_failed_steps`.
 - **`eyes record replay --live` now names the window that refused focus.** The text output printed
   `index: status reason`, and a refused step's reason was only "target window not activated", with
   no hwnd; the operator could not tell which window to restore. A failed activation now adds one

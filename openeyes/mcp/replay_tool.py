@@ -13,10 +13,14 @@ outcome readable without walking the action list:
                   expectation is ``unverified``, and ``ok`` stays True for it.
 ``failed_steps``  index / action / reason / error of every failed step,
                   plus its ``activation`` receipt (``None`` when the step
-                  never tried to activate), copied from ``actions`` rather
-                  than replacing it. A step refused because its window could
-                  not be brought to the front is only diagnosable through
-                  that receipt, so it must travel with the failure.
+                  never tried to activate) and its ``sent`` flag, copied
+                  from ``actions`` rather than replacing it. A step refused
+                  because its window could not be brought to the front is
+                  only diagnosable through that receipt, so it must travel
+                  with the failure. ``sent`` says whether the input left the
+                  process: it separates "delivered but the effect was not
+                  observed" from "never sent at all", which the status alone
+                  cannot tell.
 
 ``live`` is opt-in and defaults to False. A dry run sends no input and claims
 nothing; only ``live=true`` actuates the desktop. Per step,
@@ -82,6 +86,11 @@ def record_replay_payload(arguments: dict[str, Any]) -> dict[str, Any]:
             "reason": action.get("reason"),
             "error": action.get("error"),
             "activation": action.get("activation"),
+            # Delivery, not effect: did the input leave the process at all?
+            # Without this a step whose window refused focus and a step
+            # that was delivered but never took effect read the same.
+            # Coerced to bool so the key is always present, never None.
+            "sent": bool(action.get("sent")),
         }
         for action in payload["actions"]
         if action.get("status") == "failed"
