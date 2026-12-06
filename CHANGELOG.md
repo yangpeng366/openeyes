@@ -19,6 +19,18 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The capability contract's tool matrix now lists all 24 tools, and a test keeps it there.** The
+  contract claimed 24 tools and told an operator to "require exactly the 24 names in the matrix
+  above", but the table carried 20: `anchor_probe`, `anchor_wait`, `scene_describe` and
+  `record_replay` were missing - and nothing compared the table with the tool list, so every
+  surface change needed the audit redone by hand. The matrix now lists all 24 in the order
+  `tools/list` returns them, and `tests/test_capability_contract_matrix.py` checks the table
+  against the pinned `READY_TOOL_NAMES` list the readiness receipt already asserts, checks that a
+  read row declares no execution switch while a write or high-risk row names one (`dry_run` /
+  `go` / `live`), and checks the two counts the prose states. Tests:
+  `test_matrix_lists_every_tool_in_the_order_the_server_returns_them`,
+  `test_every_matrix_row_declares_its_shape`,
+  `test_the_tool_count_in_the_prose_matches_the_matrix`.
 - **The stdio probe's stall receipt names the verbs that never answered.** `examples/mcp-stdio-probe.py`
   reported `no reply to request id(s) [3, 4] within 15s (2/4 replies received)`: a caller had to map ids
   back to verbs, and the denominator said 4 while five requests were written (`browser_exec` was added to
