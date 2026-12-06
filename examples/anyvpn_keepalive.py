@@ -36,13 +36,13 @@ Why the previous version kept missing ("点了没反应 / 续不上")
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
 import time
 from pathlib import Path
 from typing import NamedTuple
 
-from openeyes import (click_element, click_xy, detect_elements, ensure_dpi_awareness,
-                      find_elements)
+from openeyes import click_element, click_xy, detect_elements, ensure_dpi_awareness, find_elements
 from openeyes.core.lifecycle import app_state, ensure_app, restore_window
 from openeyes.core.recover import RecoveryReport, recover_session
 from openeyes.core.supervise import Health, Round, supervise
@@ -272,8 +272,9 @@ def find_anyvpn_window() -> int | None:
     app's own window (VpGui.exe). Only the second one holds the session UI,
     so it is preferred - the frame is the fallback for older builds.
     """
-    from openeyes.backends.lifecycle import _process_name_of
     import win32process
+
+    from openeyes.backends.lifecycle import _process_name_of
 
     candidates = []
 
@@ -463,13 +464,9 @@ def read_connect_button_via_ocr(hwnd: int):
         # does not steal focus, and the crop below then really shows Any VPN.
         # The UIA path above needs none of this, which is why reading never
         # moves the user's windows around.
-        topmost = False
-        try:
+        with contextlib.suppress(Exception):
             win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
                                    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
-            topmost = True
-        except Exception:
-            pass
         time.sleep(0.8)
         crop, (left, top) = _screen_crop(hwnd)
         items = read_text(crop)
