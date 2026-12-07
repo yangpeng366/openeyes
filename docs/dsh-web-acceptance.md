@@ -15,7 +15,7 @@ The first command must print `ready:true` and exit `0`. The second command must 
 
 ```yaml
 transport: stdio
-cwd: E:/gitAll/openeyes
+cwd: D:/gitAll/openeyes
 command: python
 args: ['-m', 'openeyes.mcp.server']
 failOnStartupError: true

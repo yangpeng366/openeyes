@@ -19,6 +19,16 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The dsh MCP mount pointed at a checkout that is not on this machine.** The fragment, the
+  applied web profile and the test that pinned them all said `cwd: E:/gitAll/openeyes` - the
+  external dock, which is offline. `failOnStartupError: true` turns that into a dsh startup
+  failure, and the host loses every `mcp__openeyes__*` tool with no clue why. The mount now
+  points at the internal-SSD checkout (D:/gitAll/openeyes), the test derives the expected
+  directory from the repository instead of hardcoding a drive letter (CI checks the tree out
+  elsewhere, so there it only checks the name), and `examples/dsh-preflight.ps1` reports the
+  mount's working directory as `mcp_mount_cwd` / `mcp_mount_cwd_exists` and names it as a
+  missing prerequisite when the path is not on this machine. Tests:
+  `test_the_mount_points_at_this_checkout`.
 - **The docs stopped disagreeing about how big the MCP surface is.** Five surfaces quote the
   tool count and they had drifted apart: the README said 19 in the probe row and 20 in the
   layout tree, the dsh runbook's pass criteria said 15, the skill said 20, while the contract

@@ -109,7 +109,7 @@ agent routes on them rather than on prose.
 Use [`examples/dsh-openeyes-mcp.yml`](../examples/dsh-openeyes-mcp.yml) as a patch fragment. It starts the server from this repository without relying on a user-specific `eyes-mcp.exe` path:
 
 ```yaml
-cwd: E:/gitAll/openeyes
+cwd: D:/gitAll/openeyes
 command: python
 args: ['-m', 'openeyes.mcp.server']
 ```
@@ -142,7 +142,11 @@ pwsh -NoProfile -File examples\dsh-preflight.ps1
 ```
 
 Exit code `0` means Python, the OpenEyes MCP import, `dsh`, and the web-profile
-MCP client at version `0.1.1-rc.2` are all present. Exit code `2` means one or
+MCP client at version `0.1.1-rc.2`, and the MCP mount's working directory are
+all present. The mount starts the server from that directory, so a path that
+is not on this machine takes every `mcp__openeyes__*` tool with it: the
+preflight reports the directory as `mcp_mount_cwd` and whether it exists as
+`mcp_mount_cwd_exists`. Exit code `2` means one or
 more prerequisites are missing; the JSON output lists them in
 `missing_prerequisites`. The `next_action` field contains a newline-separated
 list of the exact install or repair commands for the missing items, followed by

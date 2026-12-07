@@ -1,18 +1,46 @@
+import os
+import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
+FRAGMENT = ROOT / "examples" / "dsh-openeyes-mcp.yml"
+
+
+def _fragment_mount_cwd() -> str:
+    """The working directory the MCP mount starts the server from."""
+    fragment = FRAGMENT.read_text(encoding="utf-8")
+    match = re.search(r"cwd:\s*(\S+)", fragment)
+    assert match, "the fragment no longer names a working directory"
+    return match.group(1)
 
 
 def test_dsh_fragment_uses_repository_local_stdio_server():
-    fragment = (ROOT / "examples" / "dsh-openeyes-mcp.yml").read_text(encoding="utf-8")
+    fragment = FRAGMENT.read_text(encoding="utf-8")
 
     assert "id: mcp-openeyes" in fragment
     assert "name: '@deepseek-ai/dsh-mcp-client'" in fragment
     assert "transport: stdio" in fragment
-    assert "cwd: E:/gitAll/openeyes" in fragment
     assert "command: python" in fragment
     assert "- 'openeyes.mcp.server'" in fragment
     assert "failOnStartupError: true" in fragment
+
+
+def test_the_mount_points_at_this_checkout():
+    """The mount starts the server from this directory; if it points
+    elsewhere the host loses every mcp__openeyes__* tool without saying why.
+
+    `cwd` decides where the server process starts and `failOnStartupError`
+    turns a missing directory into a startup failure, so the drive letter has
+    to be the one this checkout lives on: the external dock can be offline,
+    and a fragment left pointing at it takes the whole MCP surface with it.
+    """
+    mount = _fragment_mount_cwd()
+    assert Path(mount).name == "openeyes"
+    if os.environ.get("GITHUB_ACTIONS"):
+        pytest.skip("CI checks the tree out elsewhere; only the name is meaningful there")
+    assert os.path.normcase(os.path.abspath(mount)) == os.path.normcase(os.path.abspath(ROOT)), mount
 
 
 def test_dsh_preflight_is_read_only_and_has_dump_config_gate():
@@ -31,3 +59,6 @@ def test_dsh_preflight_is_read_only_and_has_dump_config_gate():
     assert "dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.1.1-rc.2" in contract
     assert "--dump-config" in script
     assert "exit 2" in script
+    assert "mcp_mount_cwd" in script
+    assert "mcp_mount_cwd_exists" in script
+    assert "mcp_mount_cwd" in contract

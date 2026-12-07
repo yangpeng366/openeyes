@@ -4,7 +4,7 @@
       config:
         serverName: openeyes
         transport: stdio
-        cwd: E:/gitAll/openeyes
+        cwd: D:/gitAll/openeyes
         command: python
         args:
           - '-m'
