@@ -68,7 +68,7 @@ In the dsh web UI, start a fresh session and require these calls in order:
 2. the initialized notification
 3. `tools/list`
 
-`tools/list` must expose exactly the 15 names in `docs/capability-contract.md`.
+`tools/list` must expose exactly the 24 names in `docs/capability-contract.md`.
 
 ## 4. Run the two-tab click check
 

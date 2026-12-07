@@ -50,13 +50,17 @@ def test_dsh_preflight_is_read_only_and_has_dump_config_gate():
     assert "& npm" not in script
     assert "& dsh plugin" not in script
     assert "Test-Path -LiteralPath $pluginPackagePath" in script
-    assert "dsh_mcp_client = $pluginVersion -eq '0.1.1-rc.2'" in script
+    assert "$expectedVersion = '0.2.2-rc.5'" in script
+    assert "dsh_mcp_client = $pluginVersion -eq $expectedVersion" in script
+    assert "dsh_version_matches" in script
+    assert "dsh_version" in script
     assert "missing_prerequisites" in script
     assert "next_action" in script
-    assert "npm install -g @deepseek-ai/dsh@0.1.1-rc.2" in script
-    assert "dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.1.1-rc.2" in script
+    assert "npm install -g @deepseek-ai/dsh@$expectedVersion" in script
+    assert "dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@$expectedVersion" in script
     assert "Then rerun: pwsh -NoProfile -File examples\\dsh-preflight.ps1" in script
-    assert "dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.1.1-rc.2" in contract
+    assert "dsh-mcp-client@0.2.2-rc.5" in contract
+    assert "dsh@0.2.2-rc.5" in contract
     assert "--dump-config" in script
     assert "exit 2" in script
     assert "mcp_mount_cwd" in script

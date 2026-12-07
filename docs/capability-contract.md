@@ -126,14 +126,14 @@ Test-Path 'C:/Users/47037/.dsh/profiles/web/node_modules/@deepseek-ai/dsh-mcp-cl
 If either check fails, the operator-approved installation sequence is:
 
 ```powershell
-npm install -g @deepseek-ai/dsh@0.1.1-rc.2
-dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.1.1-rc.2
+npm install -g @deepseek-ai/dsh@0.2.2-rc.5
+dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.2.2-rc.5
 dsh --profile web --dump-config
 ```
 
-Pin the plugin explicitly. As of 2026-08-22, npm reports the plugin `latest`
-tag as `0.0.1-rc.1` while `next` and the dsh `0.1.1-rc.2` dependency use
-`0.1.1-rc.2`; omitting the version can install the stale plugin.
+Pin the plugin explicitly, and pin dsh and the plugin to the same version - they are a
+pair. As of 2026-12-07, npm reports the plugin `latest` tag as `0.0.1-rc.1` while `next`
+carries `0.2.2-rc.5`; omitting the version installs the stale one. A plugin built for another dsh is refused at boot ("Plugin ... is incompatible with dsh ...") and its row is disabled, which drops the mount instead of failing loudly.
 
 Before installing anything, run the repository-local read-only preflight:
 
@@ -142,11 +142,13 @@ pwsh -NoProfile -File examples\dsh-preflight.ps1
 ```
 
 Exit code `0` means Python, the OpenEyes MCP import, `dsh`, and the web-profile
-MCP client at version `0.1.1-rc.2`, and the MCP mount's working directory are
+MCP client at version `0.2.2-rc.5` - dsh and the plugin are a version pair -
+and the MCP mount's working directory are
 all present. The mount starts the server from that directory, so a path that
 is not on this machine takes every `mcp__openeyes__*` tool with it: the
 preflight reports the directory as `mcp_mount_cwd` and whether it exists as
-`mcp_mount_cwd_exists`. Exit code `2` means one or
+`mcp_mount_cwd_exists`, the dsh version as `dsh_version` and whether it matches the
+pinned pair as `dsh_version_matches`. Exit code `2` means one or
 more prerequisites are missing; the JSON output lists them in
 `missing_prerequisites`. The `next_action` field contains a newline-separated
 list of the exact install or repair commands for the missing items, followed by

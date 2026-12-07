@@ -10,6 +10,11 @@ $dsh = Get-Command dsh -ErrorAction SilentlyContinue
 $pluginPath = Join-Path $env:USERPROFILE '.dsh\profiles\web\node_modules\@deepseek-ai\dsh-mcp-client'
 $pluginPackagePath = Join-Path $pluginPath 'package.json'
 $pluginVersion = $null
+# dsh and its MCP client plugin are a version pair: a plugin built for another
+# dsh is refused at boot ("Plugin ... is incompatible with dsh ..."), which
+# drops the whole mount instead of failing loudly. Pin the pair here - the
+# runbook and the contract doc point at this line.
+$expectedVersion = '0.2.2-rc.5'
 if (Test-Path -LiteralPath $pluginPackagePath) {
     $pluginPackage = Get-Content -LiteralPath $pluginPackagePath -Raw | ConvertFrom-Json
     $pluginVersion = $pluginPackage.version
@@ -33,12 +38,20 @@ if (Test-Path -LiteralPath $profilePatch) {
     if ($mountMatch.Success) { $mountCwd = $mountMatch.Groups[1].Value }
 }
 
+$dshVersion = $null
+if ($dsh) {
+    $dshVersion = (& $dsh.Source --version 2> $null | Select-Object -First 1)
+    if ($dshVersion) { $dshVersion = $dshVersion.Trim() }
+}
+
 $result = [ordered]@{
     repository = $repoRoot
     python = [bool]$python
     openeyes_mcp_import = $false
     dsh = [bool]$dsh
-    dsh_mcp_client = $pluginVersion -eq '0.1.1-rc.2'
+    dsh_version = $dshVersion
+    dsh_version_matches = ($dshVersion -eq $expectedVersion)
+    dsh_mcp_client = $pluginVersion -eq $expectedVersion
     dsh_mcp_client_version = $pluginVersion
     dump_config_requested = [bool]$DumpConfig
     mcp_mount_cwd = $mountCwd
@@ -66,8 +79,11 @@ if (-not $result.openeyes_mcp_import) {
 if (-not $result.dsh) {
     $result.missing_prerequisites += 'dsh'
 }
+if (-not $result.dsh_version_matches) {
+    $result.missing_prerequisites += "dsh@$expectedVersion"
+}
 if (-not $result.dsh_mcp_client) {
-    $result.missing_prerequisites += 'dsh_mcp_client@0.1.1-rc.2'
+    $result.missing_prerequisites += "dsh_mcp_client@$expectedVersion"
 }
 if (-not $result.mcp_mount_cwd_exists) {
     $result.missing_prerequisites += 'mcp_mount_cwd'
@@ -86,10 +102,13 @@ else {
         $actions += 'From the repository, run: python -m pip install -e .'
     }
     if (-not $result.dsh) {
-        $actions += 'Run: npm install -g @deepseek-ai/dsh@0.1.1-rc.2'
+        $actions += "Run: npm install -g @deepseek-ai/dsh@$expectedVersion"
+    }
+    if (-not $result.dsh_version_matches) {
+        $actions += "Run: npm install -g @deepseek-ai/dsh@$expectedVersion (installed: $($result.dsh_version))"
     }
     if (-not $result.dsh_mcp_client) {
-        $actions += 'Run: dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.1.1-rc.2'
+        $actions += "Run: dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@$expectedVersion"
     }
     if (-not $result.mcp_mount_cwd_exists) {
         $actions += "The dsh MCP mount starts the server from '$($result.mcp_mount_cwd)', which is not on this machine. Point it at the checkout that is ($repoRoot) and re-apply examples\dsh-openeyes-mcp.yml to the web profile."

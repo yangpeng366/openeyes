@@ -47,6 +47,7 @@ LIVE_CLAIMS = [
     (SKILL, r"the documented MCP tool contract \((\d+) tools"),
     (DSH_RUNBOOK, r"must print `ready:true`, report `tool_count:(\d+)"),
     (DSH_RUNBOOK, r"`tools/list` exposes the complete (\d+)-tool contract"),
+    (DSH_RUNBOOK, r"must expose exactly the (\d+) names"),
 ]
 
 # The runbook's standing part ends where its dated records begin. Everything
@@ -109,8 +110,9 @@ def test_the_runbook_states_no_other_tool_count():
     dated = DATED_HEADING.search(text)
     assert dated, "the runbook's first dated section moved - re-anchor the live region"
 
-    counts = re.findall(r"\b(\d+)[- ]tools?\b", text[: dated.start()])
-    assert counts == [str(len(_ready_tool_names()))], counts
+    live = text[: dated.start()]
+    counts = re.findall(r"\b(\d+)[- ]tools?\b", live) + re.findall(r"\b(\d+) names\b", live)
+    assert counts == [str(len(_ready_tool_names()))] * 2, counts
 
 
 def test_no_standing_surface_carries_a_stale_count():
