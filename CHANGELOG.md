@@ -19,6 +19,17 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The dsh web acceptance runbook now says what the web host needs.** Four things have to hold
+  before the host can serve the MCP surface, and each has failed in turn: dsh and its MCP client
+  plugin are a version pair (`0.1.1-rc.2` cannot boot the web profile at all - its own web-app
+  patch disables the Cordis HMR service that the boot watches the user patch layer through), the
+  user layer must re-enable that service or the host never binds `3080`, the mount's working
+  directory has to exist, and the provider must be one the local gateway can serve
+  (`api: openai-responses` - the gateway has no chat upstream) with a `CCX_API_KEY` that matches
+  the Codex config's token. The runbook lists all four with their exact error strings, plus the
+  failure that remains: the harness's Responses-stream adapter rejects the chunk with "Assistant
+  stream chunk must be losslessly JSON-serializable", so no MCP tool call is dispatched yet - the
+  mount itself is healthy and reports the complete tool surface.
 - **The dsh MCP mount pointed at a checkout that is not on this machine.** The fragment, the
   applied web profile and the test that pinned them all said `cwd: E:/gitAll/openeyes` - the
   external dock, which is offline. `failOnStartupError: true` turns that into a dsh startup

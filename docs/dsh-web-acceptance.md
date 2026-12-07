@@ -21,6 +21,38 @@ args: ['-m', 'openeyes.mcp.server']
 failOnStartupError: true
 ```
 
+### What the web host needs on this machine
+
+The host is a stack of four things, and each of them has bitten once, so the preflight
+checks all of them:
+
+- **A version pair.** `dsh` and `@deepseek-ai/dsh-mcp-client` must be the same
+  version (`0.2.2-rc.5` as of 2026-12-08). A plugin built for another dsh is refused at
+  boot ("Plugin ... is incompatible with dsh ...") and its row is disabled, which drops
+  the mount without failing loudly. `0.1.1-rc.2` cannot boot the web profile at all:
+  its boot watches the user patch layer through the Cordis HMR service, its own web-app
+  patch disables that service, and the shared HMR plugin npm resolves has no
+  `registerConfig` - so the host dies with "user patch-layer watching requires the Cordis
+  HMR service" or "hmr.registerConfig is not a function".
+- **HMR re-enabled in the user layer.** Because the web app disables it, the profile's
+  `cordis.patch.yml` has to carry `- id: hmr` with `disabled: false`. Without that
+  override the process starts, prints nothing and never binds `3080`.
+- **A mount directory that exists.** The preflight reports it as `mcp_mount_cwd` and
+  `mcp_mount_cwd_exists`.
+- **A provider the gateway can serve.** The `ccx` provider points at
+  `http://127.0.0.1:3688/v1` with `api: openai-responses`: that gateway serves the Responses
+  API and has no chat upstream, so `api: openai-completions` answers "503 ... No Chat
+  upstream configured". The key is `CCX_API_KEY` in `~/.dsh/.env`, and it must match the
+  `experimental_bearer_token` in `~/.codex/config.toml` - a stale copy fails every turn with
+  "API 密钥无效 / AUTH".
+
+Known upstream failure (2026-12-08): with the provider set up as above, the turn reaches
+the model and then the harness's stream adapter fails with "Assistant stream chunk must be
+losslessly JSON-serializable" (UNKNOWN), so no MCP tool call is dispatched. The mount itself
+is healthy - the host spawns `python -m openeyes.mcp.server` and the repository-local stdio
+probe reports the complete tool surface - so the remaining gap is in the harness's
+Responses-stream adapter, not in the OpenEyes MCP server.
+
 ## 2. Start the web host
 
 Before opening dsh, verify the repository-local MCP process independently:
