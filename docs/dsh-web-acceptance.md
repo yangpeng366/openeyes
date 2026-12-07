@@ -169,7 +169,7 @@ Never add `"go": true` to this acceptance request. A real click is outside this 
 ## Pass criteria
 
 - dsh starts with `mcp-openeyes` enabled and does not report an MCP startup failure.
-- `tools/list` exposes the complete 15-tool contract.
+- `tools/list` exposes the complete 24-tool contract.
 - The matching `url_contains` call resolves only the intended tab and remains a dry-run.
 - The unmatched `url_contains` call fails closed without touching either tab.
 

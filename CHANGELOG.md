@@ -19,6 +19,21 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The docs stopped disagreeing about how big the MCP surface is.** Five surfaces quote the
+  tool count and they had drifted apart: the README said 19 in the probe row and 20 in the
+  layout tree, the dsh runbook's pass criteria said 15, the skill said 20, while the contract
+  said 24 - one surface, four sizes. All of them say 24 now, the README's breakdown adds up
+  (7 native + 7 browser + 2 structured-first + 1 lifecycle + 2 act-then-prove + 1 discovery +
+  3 scene + 1 record-replay), and `tests/test_tool_count_claims.py` pins every live claim to the
+  same ordered list the readiness receipt asserts - including that the skill names all 24
+  tools, since a tool missing from the skill is invisible to every agent that reads it. The
+  dated run records in the dsh runbook are history and stay as they are. The probe test no
+  longer hardcodes `24` beside the list it derives from. Tests:
+  `test_every_live_claim_states_the_pinned_tool_count`,
+  `test_the_readme_breakdown_sums_to_the_tool_count`,
+  `test_the_runbook_states_no_other_tool_count`,
+  `test_no_standing_surface_carries_a_stale_count`,
+  `test_the_skill_names_every_tool`.
 - **The capability contract's tool matrix now lists all 24 tools, and a test keeps it there.** The
   contract claimed 24 tools and told an operator to "require exactly the 24 names in the matrix
   above", but the table carried 20: `anchor_probe`, `anchor_wait`, `scene_describe` and

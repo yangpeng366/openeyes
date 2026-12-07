@@ -78,7 +78,7 @@ TOOL_CALL_KEYS = {
 def test_mcp_stdio_probe_passes():
     payload = _run_probe()
     assert payload["ready"] is True
-    assert payload["tool_count"] == 24
+    assert payload["tool_count"] == len(READY_TOOL_NAMES)
     assert payload["protocol"] == "stdio"
     assert payload["tool_names"] == READY_TOOL_NAMES
 
