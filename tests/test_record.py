@@ -325,7 +325,14 @@ class TestReplayerVerification:
         # The report stays JSON-serialisable all the way down.
         assert json.loads(json.dumps(report.to_dict()))["summary"] == summary
 
-    def test_expectation_that_never_holds_is_failed_not_sent(self):
+    def test_a_delivered_click_is_not_sent_again_when_the_effect_never_shows(self):
+        """Delivered once, then polled - the input is never sent twice.
+
+        The click landed but the expected state never appeared. Re-sending the
+        same click would submit a submit button twice, so the step keeps
+        polling instead - and the report says so: one rung used, one delivery,
+        and the failure is about the effect rather than the delivery.
+        """
         backend = _FakeBackend(present=False, effect=False)
         report = Replayer(dry_run=False, backend=backend,
                           timeout=0.05, interval=0.01).replay(
@@ -337,10 +344,11 @@ class TestReplayerVerification:
         assert action["elapsed"] >= 0.05
         assert action["last_observed"].startswith("probe#")
         assert action["reason"] == "expected state not observed within timeout"
-        # Delivery happened; the failure is about effect, and the ladder used
-        # to try again is recorded rather than hidden.
+        # Delivery happened once; the failure is about the effect, and the
+        # ladder did not fire the input a second time.
         assert action["sent"] is True
-        assert action["paths"] == ["selector", "bbox"]
+        assert action["paths"] == ["selector"]
+        assert [call[0] for call in backend.calls] == ["click_selector"]
         assert report.to_dict()["summary"]["failed"] == 1
         assert report.to_dict()["summary"]["all_effect_verified"] is False
 
@@ -386,8 +394,39 @@ class TestReplayerVerification:
         assert action["attempts"] == 2
         kinds = [call[0] for call in backend.calls]
         assert kinds[:2] == ["click_selector", "click_xy"]
+        # the selector never delivered, so the ladder was free to take the
+        # next rung - and the step stops there instead of clicking again
+        assert kinds == ["click_selector", "click_xy"]
         assert backend.calls[1][1:3] == (140, 215)  # recorded bbox center
         assert report.to_dict()["summary"]["verified"] == 1
+
+    def test_a_type_step_is_focused_again_but_never_typed_twice(self):
+        """Typing is not idempotent: the text must go in exactly once.
+
+        The click into the field is repeated to keep the caret there, but the
+        text itself is typed once: a second ``type_text`` would append the same
+        characters again. This is the guard the click path lacked, so it is
+        pinned here as well - generalising the guard must not lose it.
+        """
+        r = Recorder()
+        r.start(name="type-once")
+        r.record_type(4242, _FakeElement(control_type="Edit", name="Filter"),
+                      "Hong Kong", intent="filter",
+                      meta={"expect": {"automation_id": "never_appears"}})
+        traj = r.stop()
+        backend = _FakeBackend(present=False, effect=False)
+        report = Replayer(dry_run=False, backend=backend,
+                          timeout=0.05, interval=0.01).replay(traj)
+        action = report.actions[0]
+        kinds = [call[0] for call in backend.calls]
+        # the text went in once; only the focus click was repeated
+        assert kinds.count("type_text") == 1
+        assert action["text_typed"] is True
+        assert action["sent"] is True
+        # and the re-focus stayed on the rung that delivered, so the report
+        # does not claim a bbox rung it never used
+        assert action["paths"] == ["selector"]
+        assert action["status"] == "failed"
 
     def test_no_delivery_path_at_all_is_failed(self):
         r = Recorder()

@@ -54,10 +54,15 @@ Pass ``meta={"expect": {...}}`` when recording to make a step provable.
 Retry policy (never silent)
 ---------------------------
 A pointer action retries through the *real* strategy ladder: UIA selector
-first, bbox center second. Every attempt is recorded in ``paths`` and the
-winning rung in ``path``; there is no hidden retry loop. A ``type`` step is
-re-focused but never re-typed on a later attempt (typing twice appends the
-text twice), which is reported with ``text_typed``.
+first, bbox center second. A rung that failed to deliver may be replaced by
+the next one; a rung that delivered is never sent again, because typing
+twice appends the text twice and clicking a submit button twice submits
+twice. Every rung whose input actually left the process is recorded in
+``paths`` and the winning rung in ``path``; ``attempts`` counts the rounds
+the step made, so a delivered step that kept polling shows more attempts
+than paths. There is no hidden retry loop. A ``type`` step is re-focused but
+never re-typed on a later attempt (typing twice appends the text twice),
+which is reported with ``text_typed``.
 
 `dry_run=True` prints every planned actuate() call without sending real
 input - safe to run on any machine.
@@ -696,19 +701,29 @@ class Replayer:
 
     def _act(self, backend, plan: dict[str, Any], ladder: list[str],
              entry: dict[str, Any]) -> str:
-        """One attempt: take the next rung of the ladder, record it."""
+        """One attempt: take the next rung of the ladder, record it.
+
+        A delivered input is delivered exactly once. Typing twice appends the
+        text twice and clicking a submit button twice submits twice, so once
+        the input is out the step only keeps polling for the expectation. A
+        rung that failed to deliver may still be replaced by the next one: that
+        is the ladder's job.
+        """
+        if entry["sent"]:
+            # Already delivered: do not send the input again. ``type`` may
+            # re-focus its field - clicking into the box is not typing the
+            # text again - but a click may not click again.
+            path = entry["path"] or ladder[0]
+            if plan["kind"] == "type":
+                self._focus(backend, plan, path)
+            return path
         path = ladder[min(len(entry["paths"]), len(ladder) - 1)]
         entry["paths"].append(path)
         entry["path"] = path
         entry["attempts"] = len(entry["paths"])
-        if plan["kind"] == "type" and entry["text_typed"]:
-            # Typing is not idempotent: a second type_text would append the
-            # same characters again. Re-focus and keep polling instead.
-            self._focus(backend, plan, path)
-        else:
-            self._send(backend, plan, path)
-            if plan["kind"] == "type":
-                entry["text_typed"] = True
+        self._send(backend, plan, path)
+        if plan["kind"] == "type":
+            entry["text_typed"] = True
         entry["sent"] = True
         return path
 

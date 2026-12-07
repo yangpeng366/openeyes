@@ -145,6 +145,16 @@ versioning: [Semantic Versioning](https://semver.org/).
   `test_failed_steps_distinguish_delivered_but_unproven_from_never_sent`,
   `test_every_failed_step_carries_a_boolean_sent_flag`,
   `test_call_tool_carries_sent_on_the_failed_steps`.
+- **A step's input is delivered at most once.** The live replay walked the strategy ladder
+  (UIA selector, then bbox) on every attempt, so a click whose expectation never appeared was
+  sent again on the next rung - a submit button would submit twice. Only a rung that failed to
+  deliver may now be replaced by the next one; a rung that delivered is never sent again and the
+  step only keeps polling. `paths` now lists just the rungs whose input actually left the process,
+  so a delivered step shows `attempts` above `len(paths)` instead of claiming a fallback it never
+  used. The `type` guard (re-focus, never re-type) survives the generalisation. Tests:
+  `test_a_delivered_click_is_not_sent_again_when_the_effect_never_shows`,
+  `test_a_type_step_is_focused_again_but_never_typed_twice`,
+  `test_selector_failure_retries_through_bbox_and_records_the_path`.
 - **`eyes record replay --live` now names the window that refused focus.** The text output printed
   `index: status reason`, and a refused step's reason was only "target window not activated", with
   no hwnd; the operator could not tell which window to restore. A failed activation now adds one
