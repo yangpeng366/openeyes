@@ -19,6 +19,17 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The dsh web acceptance passes: the MCP call is dispatched as a tool event.** The blocker was
+  never the OpenEyes MCP server but the route dsh reached the model on. The Codex-gateway route
+  has no chat upstream and its Responses stream is rejected by pi-ai's adapter ("Assistant stream
+  chunk must be losslessly JSON-serializable"), while the official DeepSeek route the base ships
+  with answers in one turn. On that route the session trace records a `tool/call` for
+  `mcp__openeyes__browser_click` and a `tool/result` carrying the dry-run receipt (`clicked:false`,
+  `would_click:true`, the resolved "Learn more" hyperlink), with the fixture page untouched -
+  the symptom the runbook recorded in August ("the MCP calls appeared as assistant text and no
+  tool events were logged") does not reproduce. The runbook now names the route that works, the
+  session-pinning rule that forces a fresh session after a route change, and the headless one-liner
+  that re-runs the same check.
 - **The dsh web acceptance runbook now says what the web host needs.** Four things have to hold
   before the host can serve the MCP surface, and each has failed in turn: dsh and its MCP client
   plugin are a version pair (`0.1.1-rc.2` cannot boot the web profile at all - its own web-app

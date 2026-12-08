@@ -39,19 +39,26 @@ checks all of them:
   override the process starts, prints nothing and never binds `3080`.
 - **A mount directory that exists.** The preflight reports it as `mcp_mount_cwd` and
   `mcp_mount_cwd_exists`.
-- **A provider the gateway can serve.** The `ccx` provider points at
-  `http://127.0.0.1:3688/v1` with `api: openai-responses`: that gateway serves the Responses
-  API and has no chat upstream, so `api: openai-completions` answers "503 ... No Chat
-  upstream configured". The key is `CCX_API_KEY` in `~/.dsh/.env`, and it must match the
-  `experimental_bearer_token` in `~/.codex/config.toml` - a stale copy fails every turn with
-  "API 密钥无效 / AUTH".
+- **A route the model can answer on.** The profile's `agent-default-model` picks the route,
+  and a session pins it - a session created before the change keeps the old route, so the
+  acceptance needs a *new* session. The route that works is the official DeepSeek one the
+  base already ships (`provider: deepseek-official`, `model: deepseek-flash`, keyed by
+  `DEEPSEEK_API_KEY` in `~/.dsh/.env`). The Codex-gateway route (`ccx` ->
+  `http://127.0.0.1:3688/v1`) does not work from dsh: that gateway has no chat upstream
+  ("503 ... No Chat upstream configured"), and its Responses stream reaches pi-ai's adapter,
+  which rejects it with "Assistant stream chunk must be losslessly JSON-serializable"
+  (UNKNOWN). A stale `CCX_API_KEY` in `~/.dsh/.env` fails every turn with "API 密钥无效 /
+  AUTH" before that.
 
-Known upstream failure (2026-12-08): with the provider set up as above, the turn reaches
-the model and then the harness's stream adapter fails with "Assistant stream chunk must be
-losslessly JSON-serializable" (UNKNOWN), so no MCP tool call is dispatched. The mount itself
-is healthy - the host spawns `python -m openeyes.mcp.server` and the repository-local stdio
-probe reports the complete tool surface - so the remaining gap is in the harness's
-Responses-stream adapter, not in the OpenEyes MCP server.
+What a passing run looks like (2026-12-08): with the official route and a fresh session,
+the session trace records a `tool/call` for `mcp__openeyes__browser_click` with
+`{"url_contains": "target-a", "name_contains": "Learn more"}`, and a `tool/result` whose
+payload is the dry-run receipt - `"clicked": false`, `"would_click": true`, and the resolved
+"Learn more" hyperlink (`automation_id: learn-more`) - with `turn/end` reason `completed`.
+The fixture page is untouched, because the call stayed a dry run. The same prompt headlessly
+(`dsh --profile headless "<prompt>"`) returns the same receipt and is the cheapest way to
+re-run the check; the `headless` profile carries the same mount entry, so its `cwd` needs
+the same treatment as the web profile's.
 
 ## 2. Start the web host
 

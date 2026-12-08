@@ -131,6 +131,10 @@ dsh plugin --profile web add @deepseek-ai/dsh-mcp-client@0.2.2-rc.5
 dsh --profile web --dump-config
 ```
 
+The host's own requirements - the version pair, the HMR override in the profile's user layer, a
+mount directory that exists, and the model route a session can answer on - are listed in
+[docs/dsh-web-acceptance.md](dsh-web-acceptance.md), section 1.
+
 Pin the plugin explicitly, and pin dsh and the plugin to the same version - they are a
 pair. As of 2026-12-07, npm reports the plugin `latest` tag as `0.0.1-rc.1` while `next`
 carries `0.2.2-rc.5`; omitting the version installs the stale one. A plugin built for another dsh is refused at boot ("Plugin ... is incompatible with dsh ...") and its row is disabled, which drops the mount instead of failing loudly.
