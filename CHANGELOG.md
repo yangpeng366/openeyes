@@ -30,6 +30,15 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The second-desktop probe no longer blames the user for moving the pointer.** The
+  `cursor_unchanged` check failed whenever the pointer moved while the probe ran -
+  including when a person at the mouse caused it - so the report said FAIL for
+  something the probe did not do, and the quality gate went red on a live
+  workstation at random. The foreground check above it already answered "cannot
+  attribute" with a SKIP; the pointer check now answers the same way and says why.
+  The teeth stay: the module's own code objects are read for the APIs that move
+  the pointer, so a probe that could have moved it still fails, and a test keeps
+  that invariant honest.
 - **The dsh web acceptance passes: the MCP call is dispatched as a tool event.** The blocker was
   never the OpenEyes MCP server but the route dsh reached the model on. The Codex-gateway route
   has no chat upstream and its Responses stream is rejected by pi-ai's adapter ("Assistant stream

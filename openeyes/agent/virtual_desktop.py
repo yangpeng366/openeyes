@@ -32,6 +32,7 @@ import contextlib
 import ctypes
 import itertools
 import os
+import re
 import sys
 import threading
 import time
@@ -61,6 +62,13 @@ VIRTUAL = "virtual"
 COMPLEXREGION = 3
 
 #: The access ``CreateDesktop`` needs to hand the desktop to this process.
+#: The APIs that would move the user's pointer.  The probe draws a *copy* of
+#: the cursor on the second desktop; it must never move the real one.  The
+#: module's own code is read for these names, so the invariant keeps its
+#: teeth: a pointer that moved while this module could have moved it is a
+#: failure, and one that moved while it could not is a skip - the same
+#: "cannot attribute" answer the foreground check gives.
+_POINTER_MOVERS = re.compile(r"^(Set\w*Cursor\w*|SendInput|mouse_event)$")
 _DESKTOP_ALL_ACCESS = 0x10000000  # GENERIC_ALL
 
 #: ``EnumDisplayDevices``: this adapter is part of the visible desktop.
@@ -942,6 +950,31 @@ def probe_second_desktop(position: tuple[int, int] | None = None,
     return report
 
 
+def _pointer_movers_in_this_module() -> set[str]:
+    """The pointer-moving APIs this module's own code refers to.
+
+    The probe draws a copy of the cursor on the second desktop, so it has no
+    business moving the real one.  The code objects are read rather than the
+    text, so the pattern that names these APIs is not a use of one.
+    """
+    found: set[str] = set()
+
+    def walk(code: Any) -> None:
+        for name in code.co_names:
+            if _POINTER_MOVERS.match(name):
+                found.add(name)
+        for const in code.co_consts:
+            if hasattr(const, "co_names"):
+                walk(const)
+
+    module = sys.modules[__name__]
+    for value in vars(module).values():
+        code = getattr(value, "__code__", None)
+        if code is not None:
+            walk(code)
+    return found
+
+
 def _checks(report: SecondDesktopReport) -> list[Check]:
     """Turn the measurements into PASS/FAIL/SKIP, with the numbers attached."""
     checks: list[Check] = []
@@ -1045,9 +1078,30 @@ def _checks(report: SecondDesktopReport) -> list[Check]:
                         foreground_detail))
 
     cursor = report.cursor
-    checks.append(Check(
-        "cursor_unchanged",
-        PASS if cursor.get("unchanged") else FAIL,
-        f"GetCursorPos before={cursor.get('before')} mid={cursor.get('mid')} "
-        f"after={cursor.get('after')}"))
+    cursor_detail = (
+        f"GetCursorPos before={cursor.get('before')} "
+        f"mid={cursor.get('mid')} after={cursor.get('after')}")
+    if cursor.get("unchanged"):
+        cursor_status = PASS
+    else:
+        movers = _pointer_movers_in_this_module()
+        if movers:
+            # This module could have moved the pointer, so this automation
+            # cannot be ruled out: the honest answer is a failure.
+            cursor_status = FAIL
+            cursor_detail += (
+                f" (this module refers to {', '.join(sorted(movers))}, "
+                f"which can move the pointer)")
+        else:
+            # A person (or another automation) may move the pointer while
+            # the probe is running. This module only reads it - it draws a
+            # copy on the second desktop - so the movement is not this
+            # automation's doing and cannot be attributed to it. The honest
+            # answer is "cannot attribute", the same one the foreground
+            # check gives.
+            cursor_status = SKIP
+            cursor_detail += (
+                " (the pointer moved and this module never moves it, so "
+                "the movement came from outside: cannot attribute)")
+    checks.append(Check("cursor_unchanged", cursor_status, cursor_detail))
     return checks

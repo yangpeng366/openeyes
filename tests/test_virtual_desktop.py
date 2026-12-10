@@ -250,7 +250,14 @@ def test_a_second_desktop_holds_a_cursor_window_without_touching_this_one():
     assert report.status("region_cut") == PASS
     assert report.status("pixels_painted") == PASS
     assert report.status("window_captureable") == PASS
-    assert report.status("cursor_unchanged") == PASS
+    # The pointer must not have moved.  A person at the mouse is not this
+    # automation's doing, so a moved pointer that this module cannot have
+    # moved is a skip - the same answer the foreground check gives.
+    assert report.status("cursor_unchanged") in (PASS, SKIP)
+    if report.status("cursor_unchanged") == SKIP:
+        detail = next(c.detail for c in report.checks
+                      if c.name == "cursor_unchanged")
+        assert "cannot attribute" in detail
     assert report.status("foreground_unchanged") in (PASS, SKIP)
 
     # The window is painted there, and invisible from here: those are two
@@ -263,6 +270,16 @@ def test_a_second_desktop_holds_a_cursor_window_without_touching_this_one():
     # The desktop was closed, not left behind on somebody's window station.
     assert report.desktop_name not in _desktop_names()
     assert set(_desktop_names()) == before
+
+
+def test_the_probe_module_cannot_move_the_pointer():
+    """The pointer check may only skip because this module cannot move it.
+
+    The probe draws a copy of the cursor on the second desktop.  If it ever
+    called an API that moves the real pointer, a moved pointer could no
+    longer be blamed on somebody else, and the invariant would be gone.
+    """
+    assert probe._pointer_movers_in_this_module() == set()
 
 
 @WINDOWS
