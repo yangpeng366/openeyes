@@ -21,7 +21,7 @@ This contract describes the 24 tools exposed by `openeyes.mcp.server` (v0.1.x sh
 | `type_text` | Native | write | `dry_run=true` default; `false` types | Types the required literal text into the focused UI. |
 | `browser_launch` | Browser | write | `dry_run=true` default; `false` launches | Starts an Edge process with CDP enabled. |
 | `browser_tabs` | Browser | read | none | Lists DevTools page targets. |
-| `browser_scan` | Browser | read | none | Reads interactive DOM elements and assigns hints. |
+| `browser_scan` | Browser | read | none | Reads interactive DOM elements - including controls inside open shadow roots - and assigns hints. A closed shadow root stays invisible. |
 | `browser_click` | Browser | high-risk | `go=false` default; `true` executes | Resolves one element and optionally clicks it. |
 | `browser_type` | Browser | write | `dry_run=true` default; `false` types | Resolves an optional target via `hint`/`idx`/`name_contains`/`control_type` and types into it. Accepts `url_contains` to scope tab resolution. |
 | `browser_exec` | Browser | high-risk | `go=false` default; `true` executes | Runs the caller's own JavaScript in the page and returns its value. The code-first escape hatch: a loop, a condition or a widget the fixed verbs never modelled is still expressible. |

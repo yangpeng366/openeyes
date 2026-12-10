@@ -491,7 +491,33 @@ def click_xy(conn, x: int, y: int) -> None:
     click_center(conn, Element(backend="cdp", control_type="Point", name="", bbox=BBox(x - 5, y - 5, 10, 10), center=Center(x, y)))
 
 
-_FOCUS_JS_TMPL = """(function(sel) { try { var el = document.querySelector(sel); } catch (e) { return {ok:false, msg: "bad selector"}; } if (!el) return {ok:false, msg: "no element"}; try { el.focus(); } catch (e) {} if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) { try { el.setSelectionRange && el.setSelectionRange(el.value ? el.value.length : 0, el.value ? el.value.length : 0); } catch (e) {} } return {ok:true, tag: el.tagName.toLowerCase()}; })(arguments[0])"""
+#: Focus by selector. The selector is looked up in the top document first and
+#: then in every open shadow root below it, so a control the DOM probe found
+#: inside a shadow root can be focused the same way a light-DOM one is.
+_FOCUS_JS_TMPL = """(function(sel) {
+  function find(root) {
+    var el = null;
+    try { el = root.querySelector(sel); } catch (e) { return null; }
+    if (el) return el;
+    var all = root.querySelectorAll("*");
+    for (var i = 0; i < all.length; i++) {
+      var sr = all[i].shadowRoot;
+      if (!sr) continue;
+      var hit = find(sr);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  var probe = null;
+  try { probe = document.querySelector(sel); } catch (e) { return {ok:false, msg:"bad selector"}; }
+  var el = probe || find(document);
+  if (!el) return {ok:false, msg:"no element"};
+  try { el.focus(); } catch (e) {}
+  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) {
+    try { el.setSelectionRange && el.setSelectionRange(el.value ? el.value.length : 0, el.value ? el.value.length : 0); } catch (e) {}
+  }
+  return {ok:true, tag: el.tagName.toLowerCase()};
+})(arguments[0])"""
 
 
 def focus_element(conn, element: Element) -> bool:
@@ -513,7 +539,9 @@ def type_text(conn, text: str, element=None, press_enter: bool = False) -> None:
         if not focus_element(conn, element):
             raise CDPError("could not focus element: " + repr(element.name))
         # Best-effort clear of text-like controls
-        conn.evaluate("(function(){var e=document.activeElement;if(e&&(e.value!==undefined)){e.value=\"\";}return true;})()")
+        # Best-effort clear of text-like controls. Inside a shadow root the
+        # active element is the host, so dig for the focused control itself.
+        conn.evaluate("(function(){var e=document.activeElement;if(e&&e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;}if(e&&(e.value!==undefined)){e.value=\"\";}return true;})()")
     conn.call("Input.insertText", {"text": text})
     if press_enter:
         conn.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13})

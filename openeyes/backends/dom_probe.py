@@ -10,6 +10,15 @@ Coordinate spaces:
                     WebDriver BiDi ``input.performActions`` expects.
     ``document``  - CSS pixels relative to the page origin, including scroll.
                     This is what the CDP backend has always reported.
+
+Open shadow roots
+-----------------
+The probe walks the light DOM **and** every open shadow root below it, so a
+control that lives inside one is an element like any other: it has a name, a
+box and a centre, and a caller can click it by name. A *closed* root answers
+null to shadowRoot and stays out of sight, which is what a closed root
+means. The frame boundary is a different thing and is not crossed here: an
+element in a child document is still a different document.
 """
 from __future__ import annotations
 
@@ -37,17 +46,29 @@ DOM_JS_TEMPLATE = """(function() {
   }
   function roleOf(el) { return el.getAttribute("role") || ""; }
   function textOf(el) { var t = (el.innerText || el.textContent || "").trim(); return t ? t.replace(/\\s+/g, " ").slice(0, 200) : ""; }
-  function parentTypes(el) { var out = [], p = el; while (p && p !== document.body && out.length < 6) { p = p.parentElement; if (p) out.push(p.tagName.toLowerCase()); } return out.reverse(); }
+  function parentTypes(el) {
+    var out = [], p = el;
+    while (p && p !== document.body && out.length < 6) { p = p.parentElement; if (p) out.push(p.tagName.toLowerCase()); }
+    // Inside a shadow root the element chain ends at the root, which is not an
+    // element: name the host, so the chain still says where the control lives.
+    var root = el.getRootNode ? el.getRootNode() : null;
+    if (root && root.host && out.length < 6) out.push(root.host.tagName.toLowerCase());
+    return out.reverse();
+  }
   function selectorOf(el) { if (el.id) return "#" + el.id; if (el.getAttribute("data-testid")) return "[data-testid=" + JSON.stringify(el.getAttribute("data-testid")) + "]"; if (el.getAttribute("name")) return el.tagName.toLowerCase() + "[name=" + JSON.stringify(el.getAttribute("name")) + "]"; return el.tagName.toLowerCase(); }
-  var nodes = document.querySelectorAll(INTERACTIVE);
+  function deepActive() {
+    var a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) { a = a.shadowRoot.activeElement; }
+    return a;
+  }
+  var active = deepActive();
   var out = [];
-  for (var i = 0; i < nodes.length; i++) {
-    var el = nodes[i];
-    if (!el.isConnected) continue;
+  function collect(el) {
+    if (!el.isConnected) return;
     var r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) continue;
+    if (r.width <= 0 || r.height <= 0) return;
     var style = window.getComputedStyle(el);
-    if (style.visibility === "hidden" || style.display === "none") continue;
+    if (style.visibility === "hidden" || style.display === "none") return;
     var cx = r.left + (COORD_SPACE === "document" ? window.scrollX : 0);
     var cy = r.top + (COORD_SPACE === "document" ? window.scrollY : 0);
     out.push({
@@ -64,11 +85,24 @@ DOM_JS_TEMPLATE = """(function() {
       parent_chain: parentTypes(el),
       enabled: !el.disabled && !el.getAttribute("aria-disabled"),
       visible: true,
-      focused: el === document.activeElement,
+      focused: el === active,
       href: el.getAttribute("href") || "",
       value: el.value !== undefined ? String(el.value).slice(0, 80) : "",
     });
   }
+  // The light DOM first, then every open shadow root below it. The hosts are
+  // found by asking each element for its own shadowRoot; a closed root
+  // answers null and stays out of sight.
+  function walk(root) {
+    var nodes = root.querySelectorAll(INTERACTIVE);
+    for (var i = 0; i < nodes.length; i++) collect(nodes[i]);
+    var hosts = root.querySelectorAll("*");
+    for (var j = 0; j < hosts.length; j++) {
+      var sr = hosts[j].shadowRoot;
+      if (sr) walk(sr);
+    }
+  }
+  walk(document);
   return out;
 })()"""
 
@@ -133,3 +167,4 @@ def make_element(raw: dict, backend: str = "cdp") -> Element:
         ),
         parent_chain=raw.get("parent_chain", []),
     )
+

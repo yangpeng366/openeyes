@@ -7,6 +7,17 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`browser scan` sees the controls inside open shadow roots.** The DOM probe behind
+  `scan` walked `document.querySelectorAll` on the top document only, so a control
+  that lived inside an open shadow root had no name, and the verbs route could not
+  address it - the bench measured that task as SKIP. The probe now walks every open
+  shadow root below the light DOM, so such a control is an element like any other:
+  it has a name, a box and a centre, and `browser click` lands on it. A *closed* root
+  answers null to `shadowRoot` and stays out of sight, which is what a closed root
+  means; the frame boundary is still not crossed. Focusing a control by selector
+  pierces the roots too, and typing into a control inside one clears that field
+  rather than the host. Measured on the bench: `shadow-toggle` goes from SKIP to
+  PASS on the verbs route (2 calls, 1169 bytes of agent-facing output).
 - **`eyes browser exec` — the code-first escape hatch.** The fixed verbs (`scan` /
   `click` / `type` / `shot`) can only express what somebody modelled; a loop over 200
   rows was 200 round trips and a widget nobody modelled was unreachable. `browser exec`

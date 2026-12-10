@@ -14,8 +14,9 @@ if the two definitions ever drift, the core suite is the one to follow.
 Why these three:
 
 * ``shadow.html`` - the toggle exists only inside an open shadow root. The DOM
-  probe behind ``browser scan`` walks ``document.querySelectorAll`` on the top
-  document, so the control has no accessible name the verbs route can address.
+  probe behind ``browser scan`` pierces open shadow roots, so the control has
+  an accessible name and the verbs route can address it. A closed root would
+  stay invisible, which is what a closed root means.
 * ``virtual-list.html`` - 500 rows, of which only the 20-row window is ever in
   the DOM. The total is a page fact (``body[data-total]``), never something a
   strategy can count off the rendered rows.
@@ -70,9 +71,10 @@ def load_tasks() -> list[Task]:
             requires=_CLICK,
             note=(
                 "the only control is inside an open shadow root of #gate; a scan "
-                "of the top document returns no element by that name, so the "
-                "verbs click cannot land, while one exec pierces the root and "
-                "flips body[data-shadow-state] from 'off' to 'on'"
+                "the only control is inside an open shadow root of #gate; the "
+                "scan pierces open shadow roots, so the control has a name "
+                "and the verbs click lands, while one exec flips "
+                "body[data-shadow-state] from 'off' to 'on'"
             ),
         ),
         Task(

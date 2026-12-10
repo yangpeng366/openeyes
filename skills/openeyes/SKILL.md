@@ -270,7 +270,10 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    both return the same structured `Element` schema.
    No LLM vision needed, no model on disk. The DOM probe returns structured
    ``Element[]`` with name, role, viewport-relative bbox, automation_id,
-   class, parent chain. Pluggable in-page JS probe filters zero-area and
+   class, parent chain. The probe walks open shadow roots too, so a control
+   inside one is addressable by name like any other; a closed root stays
+   invisible, which is what a closed root means. Pluggable in-page JS probe
+   filters zero-area and
    ``display:none``; viewport-relative centers work directly via
    ``Input.dispatchMouseEvent`` / ``Input.insertText``. Falls back to
    ``seed_user_data`` profile copy so cookies survive across launches.
