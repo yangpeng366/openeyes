@@ -287,6 +287,28 @@ class _FakeBrowser:
         self.clicked.append(element)
 
 
+class _CoveredBrowser(_FakeBrowser):
+    """A browser whose click landed on the element, not on the pointer."""
+
+    def click_center(self, conn, element):
+        self.clicked.append(element)
+        return {"method": "dom", "clicked": True, "covered_by": "div#scrim",
+                "reason": "the element's centre is covered by div#scrim"}
+
+
+def test_browser_click_reports_a_click_made_on_the_element(monkeypatch):
+    """A click that did not go through the pointer must say so."""
+    fake = _CoveredBrowser([_mk("Submit")])
+    monkeypatch.setattr(mcp_server, "_browser_backend", lambda args: fake)
+
+    result = _call("browser_click", {"control_type": "Button", "go": True})
+
+    assert result["clicked"] is True
+    assert result["method"] == "dom"
+    assert result["covered_by"] == "div#scrim"
+    assert "covered by" in result["note"]
+
+
 def test_browser_click_with_a_stale_hint_refuses_to_click_the_first_element(
         monkeypatch):
     """A typo in the hint must not turn into a click on elems[0]."""

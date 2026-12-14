@@ -21,7 +21,13 @@ from typing import Any
 
 import websocket
 
-from openeyes.backends.dom_probe import control_type_map, dom_js, make_element
+from openeyes.backends.dom_probe import (
+    FIND_BY_SELECTOR_JS,
+    control_type_map,
+    dom_js,
+    make_element,
+    selector_for,
+)
 from openeyes.core.coords import MissingViewportOrigin
 from openeyes.core.schema import BBox, Center, Element
 from openeyes.core.viewport import cdp_origin_message
@@ -479,68 +485,107 @@ def viewport_origin(conn, element=None):
 
 # ===== Actuation (CDP Input domain) =====
 
-def click_center(conn, element: Element) -> None:
+def _evaluate_click_js(conn, template: str, sel: str, x: int, y: int) -> dict:
+    """Run one click probe in the page and return its answer (or nothing)."""
+    expr = (template
+            .replace("arguments[0]", repr(sel))
+            .replace("arguments[1]", str(int(x)))
+            .replace("arguments[2]", str(int(y))))
+    try:
+        out = conn.evaluate(expr)
+    except CDPError:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def click_center(conn, element: Element) -> dict:
+    """Click the element's centre; fall back to a DOM click if it is covered.
+
+    A page can put a transparent scrim over a control: the element is
+    there, the scan reports it, and a coordinate click lands on the scrim
+    instead of the control. Then the click is made on the element itself,
+    and the report says so - a click that did not go through the pointer is
+    not the same thing as one that did, and the caller has to be able to
+    tell the two apart.
+
+    The report says which way it went: ``method`` is "mouse" or "dom",
+    with the covering element and the reason when it was not a mouse click.
+    """
     cx, cy = element.center.x, element.center.y
+    sel = selector_for(element)
+    probe = _evaluate_click_js(conn, _HIT_TEST_JS, sel, cx, cy)
+    if probe.get("covered"):
+        outcome = _evaluate_click_js(conn, _DOM_CLICK_JS, sel, cx, cy)
+        return {"method": "dom", "clicked": bool(outcome.get("ok")),
+                "covered_by": probe.get("covered_by", ""),
+                "reason": probe.get("reason", "")}
     common = {"x": float(cx), "y": float(cy), "button": "left", "clickCount": 1, "buttons": 1}
     conn.call("Input.dispatchMouseEvent", {"type": "mousePressed", **common})
     time.sleep(0.02)
     conn.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": float(cx), "y": float(cy), "button": "left", "clickCount": 1, "buttons": 0})
+    return {"method": "mouse", "clicked": True, "covered_by": "",
+            "reason": probe.get("reason", "")}
 
 
 def click_xy(conn, x: int, y: int) -> None:
     click_center(conn, Element(backend="cdp", control_type="Point", name="", bbox=BBox(x - 5, y - 5, 10, 10), center=Center(x, y)))
 
 
-#: Focus by selector. The selector is looked up in the top document first,
-#: then in every open shadow root below it and in every same-origin child
-#: document, so a control the DOM probe found inside a shadow root or inside
-#: a frame can be focused the same way a light-DOM one is. A cross-origin
-#: frame answers null for its contentDocument and is left alone - the page
+#: Focus by selector. The element is found the way the DOM probe found it -
+#: through open shadow roots and same-origin frames - so a control inside
+#: either can be focused the same way a light-DOM one is. A cross-origin
+#: frame answers null for its contentDocument and is left alone: the page
 #: cannot reach into it either.
-_FOCUS_JS_TMPL = """(function(sel) {
-  function find(root) {
-    var el = null;
-    try { el = root.querySelector(sel); } catch (e) { return null; }
-    if (el) return el;
-    var all = root.querySelectorAll("*");
-    for (var i = 0; i < all.length; i++) {
-      var sr = all[i].shadowRoot;
-      if (!sr) continue;
-      var hit = find(sr);
-      if (hit) return hit;
-    }
-    var frames = root.querySelectorAll("iframe,frame");
-    for (var j = 0; j < frames.length; j++) {
-      var cd = null;
-      try { cd = frames[j].contentDocument; } catch (e) { continue; }
-      if (!cd) continue;
-      var hit = find(cd);
-      if (hit) return hit;
-    }
-    return null;
-  }
-  var probe = null;
-  try { probe = document.querySelector(sel); } catch (e) { return {ok:false, msg:"bad selector"}; }
-  var el = probe || find(document);
-  if (!el) return {ok:false, msg:"no element"};
+_FOCUS_JS_TMPL = """(function(sel, wantX, wantY) {
+  var __openeyes = """ + FIND_BY_SELECTOR_JS + """;
+  var hit = __openeyes.find(sel, wantX, wantY);
+  if (!hit) return {ok:false, msg:"no element"};
+  var el = hit.el;
   try { el.focus(); } catch (e) {}
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) {
     try { el.setSelectionRange && el.setSelectionRange(el.value ? el.value.length : 0, el.value ? el.value.length : 0); } catch (e) {}
   }
   return {ok:true, tag: el.tagName.toLowerCase()};
-})(arguments[0])"""
+})(arguments[0], arguments[1], arguments[2])"""
+
+#: Hit test the click point. The point is the element's own centre, so the
+#: test needs no page offsets; and the element is found the way the probe
+#: found it, so the test runs in the document the element lives in - the
+#: top one, or a same-origin frame.
+_HIT_TEST_JS = """(function(sel, wantX, wantY) {
+  var __openeyes = """ + FIND_BY_SELECTOR_JS + """;
+  var hit = __openeyes.find(sel, wantX, wantY);
+  if (!hit) return {found: false, covered: false, covered_by: "", reason: "the element is not in the page any more"};
+  var el = hit.el;
+  var r = el.getBoundingClientRect();
+  var top = null;
+  try { top = hit.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } catch (e) { top = null; }
+  if (!top) return {found: true, covered: true, covered_by: "(nothing)", reason: "nothing is at the element's centre"};
+  if (top === el || (el.contains && el.contains(top))) {
+    return {found: true, covered: false, covered_by: "", reason: ""};
+  }
+  return {found: true, covered: true, covered_by: __openeyes.label(top),
+          reason: "the element's centre is covered by " + __openeyes.label(top)};
+})(arguments[0], arguments[1], arguments[2])"""
+
+#: Click the element itself, in the page's own JavaScript. This is the
+#: fallback for a covered element: a coordinate click would land on
+#: whatever is on top, and the caller has to be told that is what happened.
+_DOM_CLICK_JS = """(function(sel, wantX, wantY) {
+  var __openeyes = """ + FIND_BY_SELECTOR_JS + """;
+  var hit = __openeyes.find(sel, wantX, wantY);
+  if (!hit) return {ok: false, reason: "the element is not in the page any more"};
+  try { hit.el.click(); } catch (e) { return {ok: false, reason: "the element refused the click: " + e}; }
+  return {ok: true, reason: ""};
+})(arguments[0], arguments[1], arguments[2])"""
 
 
 def focus_element(conn, element: Element) -> bool:
-    sel = ""
-    if element.automation_id:
-        sel = "#" + element.automation_id
-    elif element.class_name:
-        cls = element.class_name.split()[0]
-        sel = "." + cls
-    else:
-        sel = element.control_type.lower()
-    expr = _FOCUS_JS_TMPL.replace("arguments[0]", repr(sel))
+    sel = selector_for(element)
+    expr = (_FOCUS_JS_TMPL
+            .replace("arguments[0]", repr(sel))
+            .replace("arguments[1]", str(int(element.center.x)))
+            .replace("arguments[2]", str(int(element.center.y))))
     out = conn.evaluate(expr)
     return bool(isinstance(out, dict) and out.get("ok"))
 

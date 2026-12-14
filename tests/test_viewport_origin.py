@@ -362,9 +362,16 @@ def test_the_protocol_switch_delegates_the_cdp_refusal():
 def test_the_cdp_click_path_needs_no_screen_origin():
     """``click_center`` dispatches inside the page and must stay that way."""
     conn = MagicMock()
+    conn.evaluate = MagicMock(return_value={"found": True, "covered": False,
+                                            "covered_by": "", "reason": ""})
 
     cdp.click_center(conn, _element(10, 20, backend="cdp"))
 
     sent = [c.args[0] for c in conn.call.call_args_list]
     assert sent == ["Input.dispatchMouseEvent", "Input.dispatchMouseEvent"]
-    conn.evaluate.assert_not_called()
+    # The page is asked one thing before the click: what sits at the point.
+    # The window's corner is still never needed - the click is dispatched
+    # inside the page, and the hit test is inside the page too.
+    assert conn.evaluate.call_count == 1
+    assert "elementFromPoint" in conn.evaluate.call_args_list[0].args[0]
+    assert "screenX" not in conn.evaluate.call_args_list[0].args[0]

@@ -136,12 +136,90 @@ DOM_JS_TEMPLATE = """(function() {
 })()"""
 
 
+#: JS: find one element by selector - through open shadow roots and
+#: same-origin frames - and report where it sits on the page. The focus
+#: probe and the click probe share it, so both answer "the same element":
+#: a hit test is only meaningful against the element the caller means.
+FIND_BY_SELECTOR_JS = """(function() {
+  function openeyesLabel(el) {
+  if (!el) return "";
+  var tag = el.tagName ? el.tagName.toLowerCase() : "";
+  var id = el.id ? "#" + el.id : "";
+  var cls = "";
+  if (el.className && typeof el.className === "string" && el.className.trim()) {
+    cls = "." + el.className.trim().split(/\\s+/)[0];
+  }
+    return tag + id + cls;
+  }
+  function openeyesFind(sel, wantX, wantY) {
+    var TOP_SCROLL_X = window.scrollX, TOP_SCROLL_Y = window.scrollY;
+    function collect(root, doc, win, offX, offY, found) {
+      var nodes = [];
+      try { nodes = root.querySelectorAll(sel); } catch (e) { return; }
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var r = el.getBoundingClientRect();
+        found.push({
+          el: el, doc: doc, win: win,
+          x: r.left + offX + TOP_SCROLL_X,
+          y: r.top + offY + TOP_SCROLL_Y,
+          w: r.width, h: r.height,
+          label: openeyesLabel(el),
+        });
+      }
+      var all = root.querySelectorAll("*");
+      for (var j = 0; j < all.length; j++) {
+        var sr = all[j].shadowRoot;
+        if (sr) collect(sr, doc, win, offX, offY, found);
+      }
+      var frames = root.querySelectorAll("iframe,frame");
+      for (var k = 0; k < frames.length; k++) {
+        var fe = frames[k];
+        var cd = null, cw = null;
+        try { cd = fe.contentDocument; cw = fe.contentWindow; } catch (e) { continue; }
+        if (!cd || !cw || !cd.body) continue;
+        var fr = fe.getBoundingClientRect();
+        collect(cd, cd, cw, offX + fr.left + (fe.clientLeft || 0),
+                offY + fr.top + (fe.clientTop || 0), found);
+      }
+    }
+    var found = [];
+    collect(document, document, window, 0, 0, found);
+    if (!found.length) return null;
+    // One selector can match several elements; the one the caller means is
+    // the one it reported, so take the match nearest that centre.
+    var best = found[0], bestDist = Infinity;
+    for (var i = 0; i < found.length; i++) {
+      var c = found[i];
+      var d = Math.abs(c.x + c.w / 2 - wantX) + Math.abs(c.y + c.h / 2 - wantY);
+      if (d < bestDist) { bestDist = d; best = c; }
+    }
+    return best;
+  }
+  return {label: openeyesLabel, find: openeyesFind};
+})()"""
+
 def dom_js(coord_space: str = "viewport") -> str:
     """Render the probe for one coordinate space."""
     if coord_space not in ("viewport", "document"):
         raise ValueError("coord_space must be viewport or document")
     return DOM_JS_TEMPLATE.replace("__COORD_SPACE__", coord_space)
 
+
+def selector_for(element) -> str:
+    """The CSS selector that names *element* (best effort).
+
+    One rule, so the focus probe and the click probe cannot drift apart and
+    end up talking about two different elements: the id if there is one,
+    else the first class, else the control type.
+    """
+    automation_id = getattr(element, "automation_id", "") or ""
+    if automation_id:
+        return "#" + automation_id
+    class_name = (getattr(element, "class_name", "") or "").split()
+    if class_name:
+        return "." + class_name[0]
+    return (getattr(element, "control_type", "") or "").lower()
 
 def control_type_map(raw: dict) -> str:
     """Same labels as the JS probe - keeps tests independent of JS."""

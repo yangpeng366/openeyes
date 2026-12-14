@@ -124,7 +124,7 @@ def load_tasks() -> list[Task]:
             expect_js=_LINK_CLICKED_JS,
             expected=True,
             targets=("overlay-link",),
-            must_pass=("code",),
+            must_pass=("code", "verbs"),
             note=(
                 "A transparent scrim covers the link's box exactly, so the topmost "
                 "element at the reported centre is the scrim: a coordinate click "

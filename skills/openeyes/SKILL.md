@@ -275,7 +275,11 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    invisible, which is what a closed root means. It walks same-origin frames
    as well, and reports a control inside one with its place on the *page*
    (its place in the child document plus the frame's place in the parent),
-   so a click lands on it; a cross-origin frame stays invisible. Pluggable
+   so a click lands on it; a cross-origin frame stays invisible. A click is
+   hit-tested before it is sent: if something covers the point, the element
+   itself is clicked and the receipt says so (`method: "dom"`, plus
+   `covered_by` and `note`), so a caller can tell a click through the
+   pointer from one made on the element. Pluggable
    in-page JS probe filters zero-area and
    ``display:none``; viewport-relative centers work directly via
    ``Input.dispatchMouseEvent`` / ``Input.insertText``. Falls back to

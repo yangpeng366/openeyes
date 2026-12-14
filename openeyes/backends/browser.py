@@ -48,8 +48,9 @@ def scan_dom(protocol: str = DEFAULT_PROTOCOL, conn: Any = None, **kwargs: Any) 
 
 
 def click_center(protocol: str = DEFAULT_PROTOCOL, conn: Any = None,
-                 element: Any = None) -> None:
-    backend_for(protocol).click_center(conn, element)
+                 element: Any = None) -> dict:
+    """Click the element; the backend's report says which way it went."""
+    return backend_for(protocol).click_center(conn, element) or {}
 
 
 def type_text(protocol: str = DEFAULT_PROTOCOL, conn: Any = None,

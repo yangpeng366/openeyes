@@ -165,8 +165,10 @@ def test_connect_url_filter_rejects_when_no_tab_matches():
 def test_click_center_sends_two_events_at_center():
     fake = MagicMock()
     fake.recv = MagicMock(side_effect=[
-        json.dumps({"id": 1, "result": {}}),
+        json.dumps({"id": 1, "result": {"result": {"value": {
+            "found": True, "covered": False, "covered_by": "", "reason": ""}}}}),
         json.dumps({"id": 2, "result": {}}),
+        json.dumps({"id": 3, "result": {}}),
     ])
     fake.settimeout = MagicMock()
     from openeyes.core.schema import BBox, Center, Element
@@ -176,14 +178,52 @@ def test_click_center_sends_two_events_at_center():
     conn.ws_url = "ws://x"
     conn._id = 0
     conn._ws = fake
-    cdpmod.click_center(conn, e)
-    assert fake.send.call_count == 2
-    payloads = [json.loads(fake.send.call_args_list[0].args[0]),
-                json.loads(fake.send.call_args_list[1].args[0])]
-    assert payloads[0]["method"] == "Input.dispatchMouseEvent"
-    assert payloads[0]["params"]["type"] == "mousePressed"
-    assert payloads[0]["params"]["x"] == 100
-    assert payloads[1]["params"]["type"] == "mouseReleased"
+    report = cdpmod.click_center(conn, e)
+    assert fake.send.call_count == 3
+    payloads = [json.loads(c.args[0]) for c in fake.send.call_args_list]
+    # The hit test comes first: the point has to be checked before a click
+    # is sent to it.
+    assert payloads[0]["method"] == "Runtime.evaluate"
+    assert payloads[1]["method"] == "Input.dispatchMouseEvent"
+    assert payloads[1]["params"]["type"] == "mousePressed"
+    assert payloads[1]["params"]["x"] == 100
+    assert payloads[2]["params"]["type"] == "mouseReleased"
+    assert report["method"] == "mouse"
+
+
+def test_a_covered_element_is_clicked_directly_and_the_cover_is_named():
+    """A scrim over a control must not swallow the click."""
+    conn = MagicMock()
+    conn.evaluate = MagicMock(side_effect=[
+        {"found": True, "covered": True, "covered_by": "div#scrim",
+         "reason": "the element's centre is covered by div#scrim"},
+        {"ok": True, "reason": ""},
+    ])
+    from openeyes.core.schema import BBox, Center, Element
+    e = Element(backend="cdp", control_type="Hyperlink", name="overlay-link",
+                bbox=BBox(12, 100, 60, 20), center=Center(42, 110),
+                automation_id="overlay-link")
+    report = cdpmod.click_center(conn, e)
+    methods = [c.args[0] for c in conn.call.call_args_list]
+    assert "Input.dispatchMouseEvent" not in methods
+    assert report["method"] == "dom"
+    assert report["covered_by"] == "div#scrim"
+    assert report["clicked"] is True
+    # The second evaluation is the click on the element itself.
+    assert "click()" in conn.evaluate.call_args_list[1].args[0]
+
+
+def test_a_hit_test_that_cannot_answer_still_clicks_through_the_pointer():
+    """A probe that fails must not turn into a click that does nothing."""
+    conn = MagicMock()
+    conn.evaluate = MagicMock(side_effect=cdpmod.CDPError("boom"))
+    from openeyes.core.schema import BBox, Center, Element
+    e = Element(backend="cdp", control_type="Button", name="x",
+                bbox=BBox(95, 195, 10, 10), center=Center(100, 200))
+    report = cdpmod.click_center(conn, e)
+    methods = [c.args[0] for c in conn.call.call_args_list]
+    assert methods.count("Input.dispatchMouseEvent") == 2
+    assert report["method"] == "mouse"
 
 
 def test_type_text_uses_insertText_so_unicode_survives():

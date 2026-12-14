@@ -59,7 +59,20 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
-- **The second-desktop probe no longer blames the user for moving the pointer.** The
+- **A control that something was covering is now clicked anyway, and the receipt says so.**
+  A page can put a transparent scrim over a control: the element is there, the scan
+  reports it, and a coordinate click lands on the scrim instead - the browser-task
+  bench measured that as the fixed menu's one FAIL (`overlay-link`). The click is
+  now hit-tested before it is sent, and when the point is covered the element itself
+  is clicked, in the page's own JavaScript. The receipt carries `method: "dom"`, the
+  covering element (`covered_by`) and the reason (`note`), because a click that did
+  not go through the pointer is not the same thing as one that did. An uncovered
+  click is unchanged (`method: "mouse"`), and a hit test that cannot answer falls
+  back to the pointer click rather than to no click at all. The element is found the
+  way the DOM probe finds it - through open shadow roots and same-origin frames - so
+  the test runs in the document the element lives in. Both browser backends follow
+  the same rule, and the bench now demands the row: `overlay-link` has to PASS for
+  the verbs route too. The
   `cursor_unchanged` check failed whenever the pointer moved while the probe ran -
   including when a person at the mouse caused it - so the report said FAIL for
   something the probe did not do, and the quality gate went red on a live

@@ -16,7 +16,8 @@ Tools (24):
     browser_tabs()              -> [{id, title, url, type}]
     browser_scan()              -> [{backend, control_type, name, bbox, center, hint, ...}]
     browser_click(--hint|--idx|--name-contains, --go?)
-                                -> {clicked: bool, center: {x,y}, target: Element}
+                                -> {clicked: bool, center: {x,y}, target: Element,
+                                   method?: 'mouse'|'dom', covered_by?, note?}
     browser_type(--text, --hint|--idx|--name-contains?, dry_run?)
                                 -> {sent_chars: int, into: str, press_enter: bool}
     browser_shot(--out, dry_run?) -> {path: str, captured: bool}
@@ -1285,12 +1286,19 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                         "center": {"x": chosen.center.x, "y": chosen.center.y},
                         "target": chosen.to_dict(),
                     }))]
-                backend.click_center(conn, chosen)
-                return [TextContent(type="text", text=_to_json({
+                report = backend.click_center(conn, chosen) or {}
+                answer = {
                     "clicked": True,
                     "center": {"x": chosen.center.x, "y": chosen.center.y},
                     "target": chosen.to_dict(),
-                }))]
+                }
+                if report.get("method"):
+                    answer["method"] = report["method"]
+                if report.get("covered_by"):
+                    answer["covered_by"] = report["covered_by"]
+                if report.get("reason"):
+                    answer["note"] = report["reason"]
+                return [TextContent(type="text", text=_to_json(answer))]
             except Exception as e:
                 return [TextContent(type="text", text=_to_json(
                     {"error": str(e), "tool": name}))]

@@ -1545,6 +1545,30 @@ def _resolve_browser_target(conn, port: int, protocol: str,
     return chosen, conn
 
 
+def _click_fields(report: dict) -> dict:
+    """The click's own report: which way it went, and why.
+
+    A click that was made on the element itself - because something was
+    covering the point - is not the same thing as a click through the
+    pointer, and the caller has to be able to tell the two apart.
+    """
+    out = {}
+    if report.get("method"):
+        out["method"] = report["method"]
+    if report.get("covered_by"):
+        out["covered_by"] = report["covered_by"]
+    if report.get("reason"):
+        out["note"] = report["reason"]
+    return out
+
+
+def _click_note(report: dict) -> str:
+    """The same report, in one line for a human."""
+    if not report.get("covered_by"):
+        return ""
+    return (f" (the element itself - the point was covered by "
+            f"{report['covered_by']})")
+
 @browser.command("click")
 @click.option("--port", type=int, default=9222, show_default=True)
 @_protocol_option
@@ -1583,13 +1607,14 @@ def browser_click(port: int, protocol: str, host_header: str | None,
             return
         click.echo(f"[dry-run] would click {desc}")
         return
-    browser_backend.click_center(conn, chosen)
+    report = browser_backend.click_center(conn, chosen) or {}
     if as_json or wants_json():
         emit_json({"ok": True, "clicked": True, "dry_run": False,
                    "center": {"x": chosen.center.x, "y": chosen.center.y},
-                   "description": desc, "target": chosen.to_dict()})
+                   "description": desc, "target": chosen.to_dict(),
+                   **_click_fields(report)})
         return
-    click.echo(f"clicked {desc}")
+    click.echo(f"clicked {desc}" + _click_note(report))
 
 
 @browser.command("type")

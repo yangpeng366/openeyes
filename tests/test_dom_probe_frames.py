@@ -70,6 +70,15 @@ function makeEl(tag, opts) {
   };
 }
 
+// The stand-in answers a selector the way a browser does: an id, a class,
+// a tag name, or the list of interactive elements.
+function matches(el, sel) {
+  if (sel.charAt(0) === "#") return el.id === sel.slice(1);
+  if (sel.charAt(0) === ".") return String(el.className || "").split(/\s+/).indexOf(sel.slice(1)) >= 0;
+  if (sel.indexOf("iframe") >= 0) return el.tagName === "IFRAME" || el.tagName === "FRAME";
+  if (sel.indexOf(",") >= 0) return !!el._interactive;
+  return el.tagName.toLowerCase() === sel.toLowerCase();
+}
 function makeDoc(elements) {
   var body = null;
   var doc = {
@@ -77,23 +86,11 @@ function makeDoc(elements) {
     body: null,
     querySelectorAll: function (sel) {
       if (sel === "*") return elements.slice();
-      if (sel.indexOf("iframe") >= 0) {
-        return elements.filter(function (e) {
-          return e.tagName === "IFRAME" || e.tagName === "FRAME";
-        });
-      }
-      return elements.filter(function (e) { return e._interactive; });
+      return elements.filter(function (e) { return matches(e, sel); });
     },
     querySelector: function (sel) {
-      var all = elements.filter(function (e) { return e._interactive; });
-      for (var i = 0; i < all.length; i++) {
-        if (sel.charAt(0) === "#") {
-          if (all[i].id === sel.slice(1)) return all[i];
-        } else if (all[i].tagName.toLowerCase() === sel.toLowerCase()) {
-          return all[i];
-        }
-      }
-      return null;
+      var all = elements.filter(function (e) { return matches(e, sel); });
+      return all.length ? all[0] : null;
     },
   };
   for (var i = 0; i < elements.length; i++) {

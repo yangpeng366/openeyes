@@ -18,7 +18,7 @@ from typing import Any
 
 import websocket
 
-from openeyes.backends.dom_probe import control_type_map, dom_js, make_element
+from openeyes.backends.dom_probe import control_type_map, dom_js, make_element, selector_for
 from openeyes.core.coords import MissingViewportOrigin, to_screen_point
 from openeyes.core.viewport import (
     SOURCE_INNER_SCREEN,
@@ -476,13 +476,42 @@ def scan_dom(conn: BidiConnection, *, filter_url_contains=None,
 
 
 def _selector_of(element: Any) -> str:
-    automation_id = getattr(element, "automation_id", "") or ""
-    if automation_id:
-        return "#" + automation_id
-    class_name = (getattr(element, "class_name", "") or "").split()
-    if class_name:
-        return "." + class_name[0]
-    return element.control_type.lower()
+    return selector_for(element)
+
+
+#: Hit test the click point in the element's own browsing context. The
+#: point is the element's centre, so no page offsets are needed - and a
+#: context is the frame the element lives in, so the test is asked in the
+#: right document.
+_HIT_TEST_JS = """(function() {
+  function label(el) {
+    if (!el) return "";
+    var tag = el.tagName ? el.tagName.toLowerCase() : "";
+    var id = el.id ? "#" + el.id : "";
+    var cls = "";
+    if (el.className && typeof el.className === "string" && el.className.trim()) {
+      cls = "." + el.className.trim().split(/\\s+/)[0];
+    }
+    return tag + id + cls;
+  }
+  var el = null;
+  try { el = document.querySelector(__sel); } catch (e) { el = null; }
+  if (!el) return {found: false, covered: false, covered_by: "", reason: "the element is not in the page any more"};
+  var top = null;
+  try { top = document.elementFromPoint(__x, __y); } catch (e) { top = null; }
+  if (!top) return {found: true, covered: true, covered_by: "(nothing)", reason: "nothing is at the element's centre"};
+  if (top === el || (el.contains && el.contains(top))) return {found: true, covered: false, covered_by: "", reason: ""};
+  return {found: true, covered: true, covered_by: label(top), reason: "the element's centre is covered by " + label(top)};
+})()"""
+
+#: Click the element itself, in the page's own JavaScript.
+_DOM_CLICK_JS = """(function() {
+  var el = null;
+  try { el = document.querySelector(__sel); } catch (e) { el = null; }
+  if (!el) return {ok: false, reason: "the element is not in the page any more"};
+  try { el.click(); } catch (e) { return {ok: false, reason: "the element refused the click: " + e}; }
+  return {ok: true, reason: ""};
+})()"""
 
 
 _FOCUS_AT_JS = """(function(x, y) {
@@ -510,9 +539,35 @@ def focus_element(conn: BidiConnection, element: Any) -> bool:
     return bool(result)
 
 
-def click_center(conn: BidiConnection, element: Any) -> None:
-    conn.click_at(element.center.x, element.center.y,
-                  context_id=conn.context_of(element))
+def click_center(conn: BidiConnection, element: Any) -> dict:
+    """Click the element's centre; fall back to a DOM click if it is covered.
+
+    The same rule the CDP backend follows, so a caller sees one behaviour
+    whichever protocol it drives: a scrim over a control is not a reason to
+    click the scrim.
+    """
+    context_id = conn.context_of(element)
+    sel = _selector_of(element)
+    prelude = ("var __sel = " + json.dumps(sel)
+               + ", __x = " + str(int(element.center.x))
+               + ", __y = " + str(int(element.center.y)) + ";")
+    try:
+        probe = conn.evaluate(prelude + _HIT_TEST_JS, context_id=context_id)
+    except BidiError:
+        probe = None
+    if isinstance(probe, dict) and probe.get("covered"):
+        outcome = None
+        try:
+            outcome = conn.evaluate(prelude + _DOM_CLICK_JS, context_id=context_id)
+        except BidiError:
+            outcome = None
+        return {"method": "dom",
+                "clicked": bool(isinstance(outcome, dict) and outcome.get("ok")),
+                "covered_by": probe.get("covered_by", ""),
+                "reason": probe.get("reason", "")}
+    conn.click_at(element.center.x, element.center.y, context_id=context_id)
+    return {"method": "mouse", "clicked": True, "covered_by": "",
+            "reason": probe.get("reason", "") if isinstance(probe, dict) else ""}
 
 
 def viewport_origin(conn: BidiConnection,

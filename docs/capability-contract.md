@@ -22,7 +22,7 @@ This contract describes the 24 tools exposed by `openeyes.mcp.server` (v0.1.x sh
 | `browser_launch` | Browser | write | `dry_run=true` default; `false` launches | Starts an Edge process with CDP enabled. |
 | `browser_tabs` | Browser | read | none | Lists DevTools page targets. |
 | `browser_scan` | Browser | read | none | Reads interactive DOM elements - including controls inside open shadow roots and inside same-origin frames - and assigns hints. A closed shadow root and a cross-origin frame stay invisible. |
-| `browser_click` | Browser | high-risk | `go=false` default; `true` executes | Resolves one element and optionally clicks it. |
+| `browser_click` | Browser | high-risk | `go=false` default; `true` executes | Resolves one element and optionally clicks it. The point is hit-tested first: when something covers it, the element itself is clicked and the receipt says so (`method: "dom"`, `covered_by`, `note`). |
 | `browser_type` | Browser | write | `dry_run=true` default; `false` types | Resolves an optional target via `hint`/`idx`/`name_contains`/`control_type` and types into it. Accepts `url_contains` to scope tab resolution. |
 | `browser_exec` | Browser | high-risk | `go=false` default; `true` executes | Runs the caller's own JavaScript in the page and returns its value. The code-first escape hatch: a loop, a condition or a widget the fixed verbs never modelled is still expressible. |
 | `browser_shot` | Browser | write | `dry_run=true` default; `false` writes | Captures a viewport PNG to the requested path. |
@@ -45,6 +45,14 @@ All side-effecting tools use `dry_run: true` as their default. Omitting `dry_run
 
 `click` and `grid` return the resolved target/cell with no input event and `clicked: false`.
 
+A covered element is clicked on the element itself. A page can put a
+transparent scrim over a control: the element is there, the scan reports
+it, and a coordinate click would land on the scrim. The click is then made
+on the element, in the page's own JavaScript, and the receipt carries
+`method: "dom"`, the covering element (`covered_by`) and the reason
+(`note`) - a click that did not go through the pointer is not the same
+thing as one that did, and the caller has to be able to tell them apart.
+A click that was not covered is `method: "mouse"`.
 `browser_click` uses the compatibility switch `go: false`. Omitting `go`, passing `false`, or passing no value must return the resolved target with `clicked: false` and `would_click: true`. Only `go: true` may click.
 
 `browser_type` may connect and scan the DOM during dry-run when a selector is supplied so it can return the resolved target; it must not focus, insert text, or press Enter. When `url_contains` is supplied it must be forwarded to the underlying page selector so a mismatched tab fails closed before any text is sent, even when no element selector is supplied. A matched call also reports the resolved page as `target_url`, including when an element selector is supplied. `browser_shot` dry-run resolves a matching page URL but returns the requested output path without creating it.
