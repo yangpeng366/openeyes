@@ -40,6 +40,11 @@ Honesty rules (the spec's, made mechanical here)
    so the bench verdict becomes FAIL and the task is named.
 4. A route that cannot express a task is SKIP with a reason - never FAIL
    ("I cannot") and never PASS.
+5. A capability the suite says must hold is enforced. Every task carries
+   ``must_pass`` - the strategies that must PASS it - and a row that is not
+   PASS where the suite says it must be fails the bench (exit 2), naming the
+   task, the strategy and the verdict it got. A SKIP is honest but silent, and
+   a capability that quietly stops working has to be able to turn the run red.
 
 Call accounting
 ---------------
@@ -429,6 +434,16 @@ def _task_input_text(task) -> str:
 
 def _task_requires(task) -> list[str]:
     return [str(item) for item in (getattr(task, "requires", ()) or ())]
+
+
+def _task_must_pass(task) -> tuple[str, ...]:
+    """The strategies the suite says must PASS this task.
+
+    The suites carry this because a SKIP is honest but silent: a capability
+    that quietly stops working leaves the bench green unless somebody says
+    what has to hold.
+    """
+    return tuple(str(item) for item in (getattr(task, "must_pass", ()) or ()))
 
 
 def _task_expect_js(task) -> str:
@@ -1105,7 +1120,30 @@ def _summary(rows: list[dict]) -> dict:
     }
 
 
-def _bench_verdict(rows: list[dict], summary: dict, errors: list[str]) -> tuple[str, str]:
+def _expectation_violations(rows: list[dict], must_pass: dict) -> list[str]:
+    """The rows the suite says had to PASS and did not.
+
+    A capability that regresses to SKIP is the case this catches: the route
+    still answers and the bench is still honest about it, so without this
+    check nothing goes red.
+    """
+    out: list[str] = []
+    for row in rows:
+        wanted = must_pass.get(row["task"]) or ()
+        if row["strategy"] not in wanted:
+            continue
+        if row["verdict"] == PASS:
+            continue
+        detail = row.get("reason") or ""
+        out.append(
+            f"{row['task']}/{row['strategy']} had to pass and is "
+            f"{row['verdict']}" + (f" - {detail}" if detail else "")
+        )
+    return out
+
+
+def _bench_verdict(rows: list[dict], summary: dict, errors: list[str],
+                    expectation_violations: list[str]) -> tuple[str, str]:
     """The bench's own verdict: about the bench, not about the routes."""
     passed_controls = summary["control_passed_tasks"]
     if passed_controls:
@@ -1126,6 +1164,11 @@ def _bench_verdict(rows: list[dict], summary: dict, errors: list[str]) -> tuple[
         if len(errors) > 3:
             shown += f" (+{len(errors) - 3} more)"
         return FAIL, f"unexpected error(s): {shown}"
+    if expectation_violations:
+        return FAIL, (
+            "a capability the suite says must hold did not hold: "
+            + "; ".join(expectation_violations)
+        )
     if not [row for row in rows if row["verdict"] in (PASS, FAIL)]:
         return SKIP, "nothing could be judged"
     return PASS, ""
@@ -1243,7 +1286,13 @@ def _run(args) -> int:
             server.shutdown()
 
     summary = _summary(rows)
-    verdict, reason = _bench_verdict(rows, summary, errors)
+    must_pass = {
+        _task_id(task): _task_must_pass(task)
+        for task in tasks
+        if _task_must_pass(task)
+    }
+    violations = _expectation_violations(rows, must_pass)
+    verdict, reason = _bench_verdict(rows, summary, errors, violations)
     metric_notes = dict(METRIC_NOTES)
     if warmup:
         metric_notes["warmup"] = (
@@ -1269,6 +1318,8 @@ def _run(args) -> int:
         "warmup": warmup,
         "suites": suites,
         "metric_notes": metric_notes,
+        "must_pass": {task: list(strategies) for task, strategies in must_pass.items()},
+        "expectation_violations": violations,
         "tasks": rows,
         "summary": summary,
         "bench_verdict": verdict,

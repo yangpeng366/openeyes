@@ -66,6 +66,7 @@ class Task:
     targets: tuple[str, ...] = ()
     input_text: str = ""
     requires: tuple[str, ...] = ()
+    must_pass: tuple[str, ...] = ()
     note: str = ""
 
 
@@ -78,6 +79,7 @@ def load_tasks() -> list[Task]:
             expect_js=_CHECKED_COUNT_JS,
             expected=20,
             targets=CHECKLIST_NAMES,
+            must_pass=("verbs", "code"),
             note=(
                 "20 checkboxes; verbs needs 1 scan + 20 clicks, code needs 1 call. "
                 "Each label text equals its checkbox id, so the label-click path "
@@ -91,6 +93,7 @@ def load_tasks() -> list[Task]:
             expected="|".join([FORM_TEXT] * 3),
             targets=("field-one", "field-two", "field-three", "submit-form"),
             input_text=FORM_TEXT,
+            must_pass=("verbs", "code"),
             note=(
                 "Click field-one/field-two/field-three, type the same text into each, "
                 "then click submit-form; the page writes the three values joined by "
@@ -104,6 +107,7 @@ def load_tasks() -> list[Task]:
             expected="ok:" + str(len(ROW_PAYLOADS)),
             targets=("readout", "verify-readout"),
             requires=("read_text",),
+            must_pass=("code",),
             note=(
                 "50 rows; the fixed menu has no page-text read verb, so the verbs "
                 "route is SKIP (reason: no read-text verb), never FAIL and never "
@@ -120,6 +124,7 @@ def load_tasks() -> list[Task]:
             expect_js=_LINK_CLICKED_JS,
             expected=True,
             targets=("overlay-link",),
+            must_pass=("code",),
             note=(
                 "A transparent scrim covers the link's box exactly, so the topmost "
                 "element at the reported centre is the scrim: a coordinate click "

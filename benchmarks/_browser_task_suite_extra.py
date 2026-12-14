@@ -50,6 +50,7 @@ class Task:
     targets: tuple[str, ...] = ()   # element names the verbs route clicks
     input_text: str = ""              # text the verbs route types
     requires: tuple[str, ...] = ()   # capability tags, e.g. ("read_text",)
+    must_pass: tuple[str, ...] = ()  # strategies the suite says must PASS
     note: str = ""
 
 
@@ -69,6 +70,7 @@ def load_tasks() -> list[Task]:
             expected="on",
             targets=("shadow-toggle",),
             requires=_CLICK,
+            must_pass=("verbs", "code"),
             note=(
                 "the only control is inside an open shadow root of #gate; a scan "
                 "the only control is inside an open shadow root of #gate; the "
@@ -86,6 +88,7 @@ def load_tasks() -> list[Task]:
             expected="500:row-007",
             targets=("row-007",),
             requires=_CLICK,
+            must_pass=("verbs", "code"),
             note=(
                 "500 rows, 20 in the DOM at any offset: a scan reports the window, "
                 "never the list, so the total comes from body[data-total] and not "
@@ -106,6 +109,7 @@ def load_tasks() -> list[Task]:
             expected="done",
             targets=("iframe-confirm",),
             requires=_CLICK,
+            must_pass=("verbs", "code"),
             note=(
                 "the control lives in a same-origin child document (written by the "
                 "page, so it stays scriptable); the scan pierces the frame and "

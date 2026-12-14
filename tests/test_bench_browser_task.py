@@ -222,3 +222,82 @@ def test_edge_wait_raises_when_the_pid_outlives_the_deadline(monkeypatch):
     monkeypatch.setattr(bench, "_pid_alive", lambda pid: True)
     with pytest.raises(subprocess.TimeoutExpired):
         bench._EdgeProcess(4242).wait(0.05)
+
+
+def _bench_row(task, strategy, verdict, reason=""):
+    """One bench row, shaped like the runner's own."""
+    return {
+        "task": task,
+        "strategy": strategy,
+        "verdict": verdict,
+        "reason": reason,
+        "calls": 0,
+        "agent_output_bytes": 0,
+        "elapsed_s": 0.0,
+        "setup_calls": 0,
+        "judgement_calls": 0,
+        "detail": {},
+    }
+
+
+def _summary(**overrides):
+    summary = {"control_passed_tasks": [], "pre_state_violations": []}
+    summary.update(overrides)
+    return summary
+
+
+def test_a_capability_that_regresses_to_skip_turns_the_bench_red():
+    """The hole this closes: a SKIP was honest, and left the bench green.
+
+    The verbs route used to answer "I cannot address that" for a control
+    inside a shadow root, and the bench said PASS. A capability that quietly
+    stops working has to be able to turn the run red.
+    """
+    rows = [_bench_row("shadow-toggle", "verbs", bench.SKIP,
+                 "scan reports 0 interactive element(s)")]
+    violations = bench._expectation_violations(
+        rows, {"shadow-toggle": ("verbs", "code")})
+    assert violations, "a row that had to pass and did not is a violation"
+    assert "shadow-toggle/verbs" in violations[0]
+    verdict, reason = bench._bench_verdict(rows, _summary(), [], violations)
+    assert verdict == bench.FAIL
+    assert "must hold" in reason
+
+
+def test_a_capability_that_fails_turns_the_bench_red():
+    """A route that could do it and did not is the same failure."""
+    rows = [_bench_row("iframe-nested", "verbs", bench.FAIL,
+                 "the page state after the route did not match the expectation")]
+    violations = bench._expectation_violations(
+        rows, {"iframe-nested": ("verbs", "code")})
+    verdict, reason = bench._bench_verdict(rows, _summary(), [], violations)
+    assert verdict == bench.FAIL
+    assert "iframe-nested/verbs" in reason
+
+
+def test_a_skip_where_the_suite_expects_nothing_leaves_the_bench_green():
+    """Rule 4.5 still holds: a route that cannot express a task is SKIP."""
+    rows = [
+        _bench_row("read-rows", "verbs", bench.SKIP, "no verb for 'read_text'"),
+        _bench_row("read-rows", "code", bench.PASS),
+    ]
+    violations = bench._expectation_violations(rows, {"read-rows": ("code",)})
+    assert violations == []
+    verdict, reason = bench._bench_verdict(rows, _summary(), [], violations)
+    assert verdict == bench.PASS, reason
+
+
+def test_a_row_that_must_pass_and_did_is_not_a_violation():
+    rows = [_bench_row("shadow-toggle", "verbs", bench.PASS)]
+    assert bench._expectation_violations(
+        rows, {"shadow-toggle": ("verbs",)}) == []
+
+
+def test_every_suite_task_says_what_has_to_hold():
+    """A task with no expectation can never fail - that is the hole itself."""
+    for suite in ("core", "extra"):
+        for task in bench._load_suite(suite):
+            must = bench._task_must_pass(task)
+            assert must, f"{suite}/{task.id} says nothing has to hold"
+            assert "control" not in must, "the control must fail, not pass"
+            assert set(must) <= set(bench.STRATEGIES), must

@@ -1,4 +1,4 @@
-# Browser task bench — measured results (2026-12-14, `--warmup 1`)
+# Browser task bench — measured results (2026-12-15, `--warmup 1`)
 
 The contract is `docs/browser-task-bench-spec.md`; this file records what the
 bench actually measured on this machine, so the numbers can be argued with
@@ -20,16 +20,17 @@ cold first run (cold CLI, cold renderer, empty page cache) cannot sit in the
 p90.
 
 Outcome: `bench_verdict = PASS`, `repeat = 5`, `warmup = 1`,
-`control_all_failed = true`, `pre_state_ok = true`, `errors = []`, and zero
+`control_all_failed = true`, `pre_state_ok = true`, `errors = []`,
+`expectation_violations = []` under the demand the suite states, and zero
 Edge processes left behind on the bench profile after the run.
 
 ## Per strategy
 
 | strategy | tasks | pass | fail | skip | calls | stdout bytes | elapsed | p50 | p90 | success |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| verbs | 7 | 5 | 1 | 1 | 34 | 53 843 | 18.90 s | 1.12 s | 11.36 s | 0.83 |
-| code | 7 | 7 | 0 | 0 | 7 | 4 987 | 3.77 s | 0.53 s | 0.59 s | 1.00 |
-| control | 7 | 0 | 7 | 0 | 7 | 1 939 | 4.09 s | 0.57 s | 0.66 s | 0.00 |
+| verbs | 7 | 5 | 1 | 1 | 34 | 53 843 | 16.20 s | 0.93 s | 10.10 s | 0.83 |
+| code | 7 | 7 | 0 | 0 | 7 | 4 987 | 3.27 s | 0.46 s | 0.50 s | 1.00 |
+| control | 7 | 0 | 7 | 0 | 7 | 1 939 | 3.20 s | 0.45 s | 0.48 s | 0.00 |
 
 `calls` are agent-facing CLI invocations; stdout bytes are a **context-cost
 proxy, not tokens**. `elapsed` is the sum of the per-task means.
@@ -38,22 +39,22 @@ proxy, not tokens**. `elapsed` is the sum of the per-task means.
 
 | task | strategy | calls | stdout bytes | mean s | p90 s | success | warmup run s | verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| checklist-20 | verbs | 21 | 34 299 | 11.60 | 12.12 | 1.00 | 15.19 | PASS |
-| checklist-20 | code | 1 | 924 | 0.58 | 0.77 | 1.00 | 0.55 | PASS |
-| form-submit | verbs | 5 | 4 283 | 2.63 | 2.80 | 1.00 | 3.91 | PASS |
-| form-submit | code | 1 | 643 | 0.56 | 0.61 | 1.00 | 0.49 | PASS |
+| checklist-20 | verbs | 21 | 34 299 | 10.14 | 10.38 | 1.00 | 10.64 | PASS |
+| checklist-20 | code | 1 | 924 | 0.46 | 0.48 | 1.00 | 0.46 | PASS |
+| form-submit | verbs | 5 | 4 283 | 2.33 | 2.40 | 1.00 | 2.51 | PASS |
+| form-submit | code | 1 | 643 | 0.47 | 0.48 | 1.00 | 0.45 | PASS |
 | read-rows | verbs | 0 | 0 | 0.00 | 0.00 | — | 0.00 | SKIP |
-| read-rows | code | 1 | 1 099 | 0.50 | 0.52 | 1.00 | 0.56 | PASS |
-| overlay-link | verbs | 2 | 1 215 | 1.05 | 1.11 | 0.00 | 1.06 | FAIL |
-| overlay-link | code | 1 | 580 | 0.55 | 0.59 | 1.00 | 0.50 | PASS |
-| shadow-toggle | verbs | 2 | 1 169 | 1.09 | 1.24 | 1.00 | 1.06 | PASS |
-| shadow-toggle | code | 1 | 580 | 0.54 | 0.59 | 1.00 | 0.58 | PASS |
-| virtual-list | verbs | 2 | 11 669 | 1.17 | 1.31 | 1.00 | 1.06 | PASS |
-| virtual-list | code | 1 | 580 | 0.51 | 0.55 | 1.00 | 0.67 | PASS |
-| iframe-nested | verbs | 2 | 1 208 | 1.36 | 2.10 | 1.00 | 1.15 | PASS |
-| iframe-nested | code | 1 | 581 | 0.54 | 0.56 | 1.00 | 0.52 | PASS |
+| read-rows | code | 1 | 1 099 | 0.48 | 0.50 | 1.00 | 0.48 | PASS |
+| overlay-link | verbs | 2 | 1 215 | 0.96 | 1.08 | 0.00 | 0.90 | FAIL |
+| overlay-link | code | 1 | 580 | 0.47 | 0.50 | 1.00 | 0.47 | PASS |
+| shadow-toggle | verbs | 2 | 1 169 | 0.91 | 0.93 | 1.00 | 0.89 | PASS |
+| shadow-toggle | code | 1 | 580 | 0.48 | 0.53 | 1.00 | 0.45 | PASS |
+| virtual-list | verbs | 2 | 11 669 | 0.94 | 0.98 | 1.00 | 0.93 | PASS |
+| virtual-list | code | 1 | 580 | 0.46 | 0.47 | 1.00 | 0.45 | PASS |
+| iframe-nested | verbs | 2 | 1 208 | 0.92 | 0.93 | 1.00 | 0.96 | PASS |
+| iframe-nested | code | 1 | 581 | 0.45 | 0.46 | 1.00 | 0.48 | PASS |
 
-Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.66 s).
+Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
 
 ## What the numbers say
 
@@ -93,17 +94,18 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.66 s).
   cross-origin frame stays invisible: the page cannot read it either.
 * **The machine is faster, so the old seconds do not carry over.** The
   20-click route measured 14.98 s in the 2026-11-28 run, 10.11 s in the
-  2026-12-07 run and 11.60 s in this one, with the same code and the same
-  route. The *shape* of the comparison is unchanged (21× the calls, 37× the
-  bytes); the absolute seconds are a property of the machine, not of the
-  routes. Compare routes within one run, never across runs.
+  2026-12-07 run, 11.60 s on 2026-12-14 and 10.14 s in this one, with the
+  same code and the same route. The *shape* of the comparison is unchanged
+  (21× the calls, 37× the bytes); the absolute seconds are a property of the
+  machine, not of the routes. Compare routes within one run, never across
+  runs.
 
 ## What the warmup changed, and what it did not
 
-* The cold first run is measurable: `checklist-20`/verbs took **15.19 s** as
-  the warmup and **11.60 s** as the mean of the five kept runs — about 3.6 s
-  (24 %) of the first run is cold start. The cheap rows show a much smaller
-  gap (form-submit/verbs 3.91 s cold vs 2.63 s kept; code and control ≈0.05 s),
+* The cold first run is measurable: `checklist-20`/verbs took **10.64 s** as
+  the warmup and **10.14 s** as the mean of the five kept runs — about 0.5 s
+  (5 %) of the first run is cold start. The cheap rows show a much smaller
+  gap (form-submit/verbs 2.51 s cold vs 2.33 s kept; code and control ≈0.01 s),
   which is what "little to warm up" looks like.
 * The p90 is the tail of the route's own cost, not the cold start: in the
   2026-11-28 round the verbs p90 was 14.62 s with no warmup and 14.83 s with
@@ -111,8 +113,39 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.66 s).
   nearest-rank p90 is the maximum, and the 20-click route's per-click cost
   dominates it. So `--warmup` removes a known bias from the mean, and must not
   be sold as a p90 fix.
-* The honest reading of the tail: `checklist-20`/verbs is ≈11.6 s p90,
-  `code`/`control` are ≈0.6 s p90 across all seven tasks.
+* The honest reading of the tail: `checklist-20`/verbs is ≈10.1 s p90,
+  `code`/`control` are ≈0.5 s p90 across all seven tasks.
+
+## What the gate added (2026-12-15)
+
+The bench used to end green whatever the fixed menu could reach. A capability
+that stopped working showed up as a SKIP row — honest, and silent. Two
+capabilities landed that way (open shadow roots on 2026-12-07, same-origin
+frames on 2026-12-14) and neither of them was protected by anything that
+could go red.
+
+Every task now carries `must_pass`: the strategies the suite says must PASS
+it. A row that is not PASS where the suite says it must be turns the bench
+red, naming the task, the strategy and the verdict it got. The demand is
+one-sided — it only ever says "this has to hold" — so `read-rows` (the fixed
+menu has no page-text read verb) and `overlay-link` (the scrim beats a
+coordinate click) keep their honest SKIP and FAIL verdicts. The receipt
+carries the demand (`must_pass`) and what did not hold
+(`expectation_violations`); this run lists every task and no violation.
+
+Measured, with the shadow-root walk taken out of the probe and nothing else
+changed:
+
+```
+browser task bench - FAIL
+  reason: a capability the suite says must hold did not hold:
+          shadow-toggle/verbs had to pass and is SKIP - scan reports 0
+          interactive element(s) and none matches 'shadow-toggle' - the
+          fixed menu cannot address it
+```
+
+exit 2. The same run with the walk in place is green, so the gate tells the
+two apart.
 
 ## A cleanup defect found by re-running (2026-11-28, kept as history)
 

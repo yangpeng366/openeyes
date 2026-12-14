@@ -147,6 +147,37 @@ Two additions, both measured on a real Edge.
    because a run that cannot write its receipt is worse than one that reports
    its own leftover.
 
+## 4e. Adopted 2026-12-15: a capability that regresses to SKIP is a FAIL
+
+Rule 4.5 says a route that cannot express a task is SKIP, never FAIL - and
+that is right: the route is honest about what it cannot do, and a verdict it
+did not earn is not a verdict. But a SKIP is also *silent*. When the fixed
+menu could address a control inside an open shadow root and then stopped
+being able to, the bench said PASS: the route answered "I cannot address
+that", the row said SKIP with its reason, and nothing went red. Two
+capabilities landed that way - open shadow roots (2026-12-07) and same-origin
+frames (2026-12-14) - and neither of them was protected by the gate.
+
+1. **The suite says what has to hold.** Every task carries `must_pass`: the
+   strategies that must PASS it. A row whose verdict is not PASS where the
+   suite says it must be is an *expectation violation*, and the bench verdict
+   is FAIL with the task, the strategy and the verdict it got. A SKIP where
+   the suite demands a PASS is the regression this exists for.
+2. **What the suite may demand.** Only what it knows is achievable. The
+   fixed menu has no page-text read verb, so `read-rows` does not demand the
+   verbs route; the scrim over the link beats a coordinate click, so
+   `overlay-link` does not demand it either. Both rows keep their honest
+   SKIP / FAIL verdicts - the demand is one-sided and only ever says "this
+   has to hold", never "that may not pass".
+3. **The receipt carries the demand.** `must_pass` maps every task to the
+   strategies it demands and `expectation_violations` lists what did not
+   hold, so a green receipt says what it was holding up.
+
+Measured: with the shadow-root walk taken out of the probe, the same task
+turns the bench red - "a capability the suite says must hold did not hold:
+shadow-toggle/verbs had to pass and is SKIP" (bench verdict FAIL, exit 2).
+With the walk in place the whole suite is green.
+
 ## 5. API contract
 
 ### 5.1 `benchmarks/_browser_task_suite.py` (core suite)
@@ -161,6 +192,7 @@ class Task:
     targets: tuple[str, ...] = ()   # element names the verbs route clicks
     input_text: str = ""              # text the verbs route types
     requires: tuple[str, ...] = ()   # capability tags, e.g. ("read_text",)
+    must_pass: tuple[str, ...] = ()  # strategies the suite says must PASS
     note: str = ""
 
 def load_tasks() -> list[Task]:
