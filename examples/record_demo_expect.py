@@ -46,7 +46,13 @@ sys.path.insert(0, str(HERE.parent))
 
 import openeyes  # noqa: E402 - sys.path is bootstrapped above
 from openeyes.core.focus import focus_window_checked  # noqa: E402
-from openeyes.record import Recorder, Replayer, Trajectory  # noqa: E402
+from openeyes.record import (  # noqa: E402
+    ExpectationLearner,
+    Recorder,
+    Replayer,
+    Trajectory,
+    choose_expect,
+)
 
 
 def _activate(hwnd: int) -> dict:
@@ -64,8 +70,7 @@ def _safe(text: str) -> None:
         stream.write(text.encode(encoding, "replace").decode(encoding, "replace") + "\n")
 
 
-def _names(elements) -> set[str]:
-    return {(e.name or "").strip() for e in elements if (e.name or "").strip()}
+
 
 
 def pick_window(substring: str):
@@ -115,14 +120,11 @@ def learn_revealed_names(hwnd: int, anchor, attempts: int = 2) -> list[str]:
     case the first click *closes* it and nothing is revealed. Normalising with
     Esc first, and retrying once, keeps the learned name honest.
     """
-    for _ in range(max(1, attempts)):
-        openeyes.send_hotkey("esc")
-        time.sleep(0.3)
+    learner = ExpectationLearner(hwnd)
+
+    def _click_and_settle() -> None:
         # The click below is a real mouse click: it only reaches this window
         # when this window is in front.
-        _activate(hwnd)
-        time.sleep(0.2)
-        before = _names(openeyes.detect_elements(hwnd, restore=True))
         openeyes.click_by_selector(
             hwnd=hwnd,
             name_contains=(anchor.name or None),
@@ -131,24 +133,19 @@ def learn_revealed_names(hwnd: int, anchor, attempts: int = 2) -> list[str]:
             dry_run=False,
         )
         time.sleep(0.8)
-        after = _names(openeyes.detect_elements(hwnd, restore=True))
-        revealed = sorted(after - before)
+
+    for _ in range(max(1, attempts)):
+        openeyes.send_hotkey("esc")
+        time.sleep(0.3)
+        _activate(hwnd)
+        time.sleep(0.2)
+        revealed = learner.revealed_by(_click_and_settle)
         openeyes.send_hotkey("esc")
         time.sleep(0.3)
         if revealed:
             return revealed
     return []
 
-
-def choose_expect(revealed: list[str]) -> str:
-    """Pick the most stable revealed name to assert on.
-
-    Quoted or punctuation-heavy UIA names change with wording and locale, so a
-    plain alphanumeric label is the better proof-of-effect target.
-    """
-    simple = [n for n in revealed if all(ch.isalnum() or ch in " _-" for ch in n)]
-    pool = simple or revealed
-    return pool[0] if pool else ""
 
 
 def build_trajectory(window, anchor, revealed: list[str], failure: bool) -> Trajectory:

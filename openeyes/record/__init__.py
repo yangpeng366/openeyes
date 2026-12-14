@@ -23,6 +23,13 @@ See also:
 """
 from .abstract import graph_to_natural_language, merge_trajectories, to_natural_language
 from .event import InputEvent, Trajectory, UIAEvent
+from .expectation import (
+    ExpectationLearner,
+    choose_expect,
+    element_names,
+    learn_expectation,
+    revealed_names,
+)
 from .generator import LLMUnavailable, generate_trajectory_from_prompt
 from .hybrid import hybrid_generate
 from .prompt_template import render_system, render_user
@@ -32,6 +39,8 @@ from .replayer import Replayer
 __all__ = [
     "UIAEvent", "InputEvent", "Trajectory",
     "Recorder", "Replayer",
+    "ExpectationLearner", "learn_expectation", "element_names",
+    "revealed_names", "choose_expect",
     "merge_trajectories", "to_natural_language", "graph_to_natural_language",
     "generate_trajectory_from_prompt", "LLMUnavailable", "hybrid_generate",
     "render_system", "render_user",

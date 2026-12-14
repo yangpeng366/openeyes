@@ -226,6 +226,45 @@ traj.save("trajectory.jsonl")
 写进 `meta.expect`，因此 `--live` 能拿到真的 `verified`；`--with-failure`
 再追加一步不可能的期望，用来演示 `failed` 与退出码 1。
 
+### 自动学出期望：让录制自带证据
+
+手写 `meta.expect` 要求录制者事先知道「点完会出现什么」。若并不知道，可以让
+Recorder 自己学：**动作前后各拍一次元素名快照，新出现的那个名字就是证据**。
+
+```python
+from openeyes.record import ExpectationLearner, Recorder
+
+rec = Recorder()
+rec.start(name="open-file-menu", app_name="Notepad")
+rec.record_click(hwnd=hwnd, element=file_menu_item, intent="打开文件菜单")
+
+# 拍前 → 动作 → 拍后，把新出现的名字写进该步 meta.expect
+rec.expect_revealed(before_names, after_names)
+traj = rec.stop()
+```
+
+驱动路径更省事——让学习器替你去点、去拍、去写：
+
+```python
+learner = ExpectationLearner(hwnd)                # 默认用 openeyes.detect_elements
+expect = learner.learn_into(rec, lambda: click())  # 动作真跑一遍
+```
+
+学到的名字取自「动作前后名字集合的差」，所以它在动作前必然不成立——这正是回放
+要的「动作前不成立、动作后被观测到」。没有任何名字新出现时，学习器返回 `None`
+而不是猜一个：那一步就诚实地留在 `unverified`。已写过期望的步骤不会被覆盖。
+
+| 入口 | 用途 |
+|---|---|
+| `element_names(elements)` | 元素列表 → 名字集合（吃 `Element` 或其 dict） |
+| `revealed_names(before, after)` | 两份快照 → 新出现的名字（已排序） |
+| `choose_expect(names)` | 在新出现的名字里挑最稳的一个（纯字母数字优先） |
+| `learn_expectation(before, after)` | 两份快照 → 可判定的 `expect` payload（或 `None`） |
+| `ExpectationLearner(hwnd)` | 拍快照、跑动作、算期望；元素列举器可注入，便于离线自测 |
+| `Recorder.expect_revealed(before, after)` | 把学到的期望写进最近录的那一步 |
+
+样例 `examples/record_demo_expect.py` 现在直接用这套库函数，不再自带一份拷贝。
+
 ### 前车之鉴：`--live` 的输入只到前台窗口
 
 `click_selector` / `click_xy` 走的是真实鼠标坐标，**不会先把目标窗口提到

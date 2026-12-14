@@ -72,7 +72,3 @@ def test_pick_anchor_returns_none_when_nothing_is_addressable():
     assert demo.pick_anchor([_elem("Text", "", "")]) is None
 
 
-def test_names_drops_blank_labels():
-    demo = _module()
-    elements = [_elem(name=" 保存 "), _elem(name=""), _elem(name="   ")]
-    assert demo._names(elements) == {"保存"}

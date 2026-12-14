@@ -234,6 +234,19 @@ print(to_codex_skill(traj))            # Codex SKILL.md
 report = Replayer(dry_run=True).replay(traj)
 ```
 
+A recording carries no proof of its own by default, so a replay can only come back
+`unverified` - nothing in the trajectory says what the action was supposed to change.
+Let the Recorder learn one: `ExpectationLearner` compares the element names before
+and after an action, and the name that appeared becomes that step's expectation,
+so the replay can come back `verified`.
+
+```python
+from openeyes.record import ExpectationLearner
+
+learner = ExpectationLearner(hwnd)
+expect = learner.learn_into(r, lambda: click_by_selector(hwnd, "automation_id=btn"))
+```
+
 ### CLI replay
 
 ```powershell

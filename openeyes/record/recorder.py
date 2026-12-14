@@ -21,6 +21,7 @@ from __future__ import annotations
 import time
 
 from .event import InputEvent, Trajectory, UIAEvent
+from .expectation import DEFAULT_EXPECT_TIMEOUT, learn_expectation
 
 
 def _build_selector(element_dict: dict) -> str:
@@ -156,6 +157,50 @@ class Recorder:
         return ev
 
     # ---- Manual feed (for OS-level hooks) ----
+    # ---- Learning the expectation ----
+
+    def expect_revealed(
+        self,
+        before,
+        after,
+        *,
+        timeout: float = DEFAULT_EXPECT_TIMEOUT,
+    ) -> dict | None:
+        """Attach a learned expectation to the most recently recorded step.
+
+        ``before`` and ``after`` are the element names seen before and after
+        the step ran (see :func:`openeyes.record.expectation.element_names`).
+        The names that appeared are what the action revealed, and one of them
+        becomes the expectation - so a later replay can prove the action
+        happened instead of reporting "unverified".
+
+        Returns the payload that was attached, or ``None`` when nothing
+        appeared: there was then nothing to prove, and a guess would only
+        promise something the replay cannot check.
+
+        Raises ``ValueError`` when that step already carries an expectation:
+        a hand-written proof is not silently replaced by a learned one.
+        """
+        if self._trajectory is None:
+            raise RuntimeError("Recorder not started.")
+        if not self._trajectory.steps:
+            raise RuntimeError("no recorded step to attach the expectation to.")
+        payload = learn_expectation(before, after, timeout=timeout)
+        if payload is None:
+            return None
+        step = self._trajectory.steps[-1]
+        meta = getattr(step, "meta", None)
+        if not isinstance(meta, dict):
+            meta = {}
+            step.meta = meta
+        for key in ("expect", "verify"):
+            if key in meta:
+                raise ValueError(
+                    f"the last recorded step already carries a {key} expectation; "
+                    "remove it before learning a new one"
+                )
+        meta["expect"] = payload
+        return payload
 
     def feed(self, event) -> None:
         if self._trajectory is None:

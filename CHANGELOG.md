@@ -7,6 +7,21 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The Recorder can learn its own expectation.** A recording carried no proof, so a replay could
+  only come back `unverified` - nothing in the trajectory said what the action was supposed to
+  change. `openeyes.record.expectation` learns it: the element names before and after the
+  action are compared, and the name that appeared becomes that step's `meta.expect`. Because
+  the learned name is absent from the "before" snapshot, it cannot already hold - which is
+  exactly the rule the replayer checks. Nothing is guessed: when no name appeared the learner
+  returns `None` and the step stays honestly `unverified`, and a step that already carries an
+  expectation is never silently overwritten. New API: `element_names`, `revealed_names`,
+  `choose_expect`, `learn_expectation`, `ExpectationLearner` (the element lister is injected,
+  so it runs offline) and `Recorder.expect_revealed`. `examples/record_demo_expect.py` now uses
+  the library instead of carrying its own copy. Tests:
+  `test_a_learned_expectation_makes_the_replay_verified`,
+  `test_the_recorder_attaches_a_learned_expectation_to_the_last_step`,
+  `test_the_learner_snapshots_around_the_action`,
+  `test_a_step_with_an_expectation_is_not_overwritten`.
 - **`browser scan` sees the controls inside a same-origin frame.** The DOM probe behind
   `scan` walked the top document and its open shadow roots, so a control that lived in
   a child document had no name and the verbs route could not reach it - the bench
