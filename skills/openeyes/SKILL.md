@@ -272,8 +272,11 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    ``Element[]`` with name, role, viewport-relative bbox, automation_id,
    class, parent chain. The probe walks open shadow roots too, so a control
    inside one is addressable by name like any other; a closed root stays
-   invisible, which is what a closed root means. Pluggable in-page JS probe
-   filters zero-area and
+   invisible, which is what a closed root means. It walks same-origin frames
+   as well, and reports a control inside one with its place on the *page*
+   (its place in the child document plus the frame's place in the parent),
+   so a click lands on it; a cross-origin frame stays invisible. Pluggable
+   in-page JS probe filters zero-area and
    ``display:none``; viewport-relative centers work directly via
    ``Input.dispatchMouseEvent`` / ``Input.insertText``. Falls back to
    ``seed_user_data`` profile copy so cookies survive across launches.

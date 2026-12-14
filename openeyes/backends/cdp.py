@@ -491,9 +491,12 @@ def click_xy(conn, x: int, y: int) -> None:
     click_center(conn, Element(backend="cdp", control_type="Point", name="", bbox=BBox(x - 5, y - 5, 10, 10), center=Center(x, y)))
 
 
-#: Focus by selector. The selector is looked up in the top document first and
-#: then in every open shadow root below it, so a control the DOM probe found
-#: inside a shadow root can be focused the same way a light-DOM one is.
+#: Focus by selector. The selector is looked up in the top document first,
+#: then in every open shadow root below it and in every same-origin child
+#: document, so a control the DOM probe found inside a shadow root or inside
+#: a frame can be focused the same way a light-DOM one is. A cross-origin
+#: frame answers null for its contentDocument and is left alone - the page
+#: cannot reach into it either.
 _FOCUS_JS_TMPL = """(function(sel) {
   function find(root) {
     var el = null;
@@ -504,6 +507,14 @@ _FOCUS_JS_TMPL = """(function(sel) {
       var sr = all[i].shadowRoot;
       if (!sr) continue;
       var hit = find(sr);
+      if (hit) return hit;
+    }
+    var frames = root.querySelectorAll("iframe,frame");
+    for (var j = 0; j < frames.length; j++) {
+      var cd = null;
+      try { cd = frames[j].contentDocument; } catch (e) { continue; }
+      if (!cd) continue;
+      var hit = find(cd);
       if (hit) return hit;
     }
     return null;
@@ -538,10 +549,23 @@ def type_text(conn, text: str, element=None, press_enter: bool = False) -> None:
     if element is not None:
         if not focus_element(conn, element):
             raise CDPError("could not focus element: " + repr(element.name))
-        # Best-effort clear of text-like controls
         # Best-effort clear of text-like controls. Inside a shadow root the
-        # active element is the host, so dig for the focused control itself.
-        conn.evaluate("(function(){var e=document.activeElement;if(e&&e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;}if(e&&(e.value!==undefined)){e.value=\"\";}return true;})()")
+        # active element is the host, and inside a frame it is the frame
+        # element, so dig for the focused control itself.
+        conn.evaluate(
+            "(function(){"
+            "var e=document.activeElement;"
+            "for(var i=0;i<8&&e;i++){"
+            "if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue;}"
+            "var t=e.tagName?e.tagName.toLowerCase():\"\";"
+            "if(t===\"iframe\"||t===\"frame\"){"
+            "var d=null;try{d=e.contentDocument;}catch(err){d=null;}"
+            "if(d&&d.activeElement){e=d.activeElement;continue;}"
+            "}"
+            "break;"
+            "}"
+            "if(e&&(e.value!==undefined)){e.value=\"\";}"
+            "return true;})()")
     conn.call("Input.insertText", {"text": text})
     if press_enter:
         conn.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13})

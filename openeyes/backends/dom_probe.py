@@ -17,8 +17,16 @@ The probe walks the light DOM **and** every open shadow root below it, so a
 control that lives inside one is an element like any other: it has a name, a
 box and a centre, and a caller can click it by name. A *closed* root answers
 null to shadowRoot and stays out of sight, which is what a closed root
-means. The frame boundary is a different thing and is not crossed here: an
-element in a child document is still a different document.
+means.
+
+Same-origin frames
+------------------
+The probe also walks into every **same-origin** child document, so a control
+in a frame is an element like any other. The box it reports is the box on the
+*page*: the control's place inside its own document plus the frame's place
+in the parent, so a click at that point lands on the control. A cross-origin
+frame answers null for ``contentDocument`` and stays out of sight, which is
+what a cross-origin frame means - the page cannot read it either.
 """
 from __future__ import annotations
 
@@ -29,6 +37,11 @@ from openeyes.core.schema import BBox, Center, Element, ElementState
 DOM_JS_TEMPLATE = """(function() {
   var INTERACTIVE = "a[href],button,input,textarea,select,[contenteditable]," + "[tabindex],[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],summary,label";
   var COORD_SPACE = "__COORD_SPACE__";
+  // The page origin the document space is measured from. A frame's own scroll
+  // never enters the arithmetic: a frame's viewport *is* its content box, so a
+  // control's place inside its document plus the frame's place in the parent
+  // is where it sits on the page.
+  var TOP_SCROLL_X = window.scrollX, TOP_SCROLL_Y = window.scrollY;
   function nameOf(el) {
     var al = el.getAttribute("aria-label");
     if (al && al.trim()) return al.trim();
@@ -46,31 +59,33 @@ DOM_JS_TEMPLATE = """(function() {
   }
   function roleOf(el) { return el.getAttribute("role") || ""; }
   function textOf(el) { var t = (el.innerText || el.textContent || "").trim(); return t ? t.replace(/\\s+/g, " ").slice(0, 200) : ""; }
-  function parentTypes(el) {
+  function parentTypes(el, doc, frameTag) {
     var out = [], p = el;
-    while (p && p !== document.body && out.length < 6) { p = p.parentElement; if (p) out.push(p.tagName.toLowerCase()); }
+    while (p && p !== doc.body && out.length < 6) { p = p.parentElement; if (p) out.push(p.tagName.toLowerCase()); }
     // Inside a shadow root the element chain ends at the root, which is not an
     // element: name the host, so the chain still says where the control lives.
     var root = el.getRootNode ? el.getRootNode() : null;
     if (root && root.host && out.length < 6) out.push(root.host.tagName.toLowerCase());
+    // Inside a frame the chain ends at that frame's own body: name the frame
+    // element, the same way the shadow host is named above.
+    if (frameTag && out.length < 6) out.push(frameTag);
     return out.reverse();
   }
   function selectorOf(el) { if (el.id) return "#" + el.id; if (el.getAttribute("data-testid")) return "[data-testid=" + JSON.stringify(el.getAttribute("data-testid")) + "]"; if (el.getAttribute("name")) return el.tagName.toLowerCase() + "[name=" + JSON.stringify(el.getAttribute("name")) + "]"; return el.tagName.toLowerCase(); }
-  function deepActive() {
-    var a = document.activeElement;
+  function deepActive(doc) {
+    var a = doc.activeElement;
     while (a && a.shadowRoot && a.shadowRoot.activeElement) { a = a.shadowRoot.activeElement; }
     return a;
   }
-  var active = deepActive();
   var out = [];
-  function collect(el) {
+  function collect(el, doc, win, offX, offY, frameTag) {
     if (!el.isConnected) return;
     var r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
-    var style = window.getComputedStyle(el);
+    var style = win.getComputedStyle(el);
     if (style.visibility === "hidden" || style.display === "none") return;
-    var cx = r.left + (COORD_SPACE === "document" ? window.scrollX : 0);
-    var cy = r.top + (COORD_SPACE === "document" ? window.scrollY : 0);
+    var cx = r.left + offX + (COORD_SPACE === "document" ? TOP_SCROLL_X : 0);
+    var cy = r.top + offY + (COORD_SPACE === "document" ? TOP_SCROLL_Y : 0);
     out.push({
       tag: el.tagName.toLowerCase(),
       role: roleOf(el),
@@ -82,27 +97,41 @@ DOM_JS_TEMPLATE = """(function() {
       selector: selectorOf(el),
       bbox: { x: Math.round(cx), y: Math.round(cy), w: Math.round(r.width), h: Math.round(r.height) },
       center: { x: Math.round(cx + r.width / 2), y: Math.round(cy + r.height / 2) },
-      parent_chain: parentTypes(el),
+      parent_chain: parentTypes(el, doc, frameTag),
       enabled: !el.disabled && !el.getAttribute("aria-disabled"),
       visible: true,
-      focused: el === active,
+      focused: el === deepActive(doc),
       href: el.getAttribute("href") || "",
       value: el.value !== undefined ? String(el.value).slice(0, 80) : "",
     });
   }
-  // The light DOM first, then every open shadow root below it. The hosts are
-  // found by asking each element for its own shadowRoot; a closed root
-  // answers null and stays out of sight.
-  function walk(root) {
+  // The light DOM first, then every open shadow root below it, then every
+  // same-origin child document below it. The hosts are found by asking each
+  // element for its own shadowRoot; a closed root answers null and stays out
+  // of sight. A cross-origin frame answers null for its contentDocument and
+  // stays out of sight too - the page cannot read it either.
+  function walk(root, doc, win, offX, offY, frameTag) {
     var nodes = root.querySelectorAll(INTERACTIVE);
-    for (var i = 0; i < nodes.length; i++) collect(nodes[i]);
-    var hosts = root.querySelectorAll("*");
-    for (var j = 0; j < hosts.length; j++) {
-      var sr = hosts[j].shadowRoot;
-      if (sr) walk(sr);
+    for (var i = 0; i < nodes.length; i++) collect(nodes[i], doc, win, offX, offY, frameTag);
+    var all = root.querySelectorAll("*");
+    for (var j = 0; j < all.length; j++) {
+      var sr = all[j].shadowRoot;
+      if (sr) walk(sr, doc, win, offX, offY, frameTag);
+    }
+    var frames = root.querySelectorAll("iframe,frame");
+    for (var k = 0; k < frames.length; k++) {
+      var fe = frames[k];
+      var cd = null, cw = null;
+      try { cd = fe.contentDocument; cw = fe.contentWindow; } catch (e) { continue; }
+      if (!cd || !cw || !cd.body) continue;
+      var fr = fe.getBoundingClientRect();
+      // The frame's viewport starts at its content box: the border sits
+      // outside it, which is what clientLeft/clientTop report.
+      walk(cd, cd, cw, offX + fr.left + (fe.clientLeft || 0),
+           offY + fr.top + (fe.clientTop || 0), fe.tagName.toLowerCase());
     }
   }
-  walk(document);
+  walk(document, document, window, 0, 0, null);
   return out;
 })()"""
 
@@ -167,4 +196,3 @@ def make_element(raw: dict, backend: str = "cdp") -> Element:
         ),
         parent_chain=raw.get("parent_chain", []),
     )
-

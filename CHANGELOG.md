@@ -7,6 +7,20 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`browser scan` sees the controls inside a same-origin frame.** The DOM probe behind
+  `scan` walked the top document and its open shadow roots, so a control that lived in
+  a child document had no name and the verbs route could not reach it - the bench
+  measured that task as SKIP. The probe now walks into every same-origin child
+  document and reports a control there with its place on the *page*: its place in the
+  child document plus the frame's place in the parent, the frame's border included,
+  since the border sits outside its content box. A click at that point lands on the
+  control, so the verbs route crosses the frame boundary without an extra call.
+  Focusing a control by selector pierces the frames too, and typing into one clears
+  the field inside the frame rather than the frame element. A cross-origin frame
+  answers null for its content document - or refuses the read outright - and stays
+  invisible, which is what a cross-origin frame means. Measured on the bench:
+  `iframe-nested` goes from SKIP to PASS on the verbs route (2 calls, 1208 bytes of
+  agent-facing output).
 - **`browser scan` sees the controls inside open shadow roots.** The DOM probe behind
   `scan` walked `document.querySelectorAll` on the top document only, so a control
   that lived inside an open shadow root had no name, and the verbs route could not

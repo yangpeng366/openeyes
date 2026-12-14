@@ -108,9 +108,10 @@ def load_tasks() -> list[Task]:
             requires=_CLICK,
             note=(
                 "the control lives in a same-origin child document (written by the "
-                "page, so it stays scriptable); a scan of the top document never "
-                "crosses the frame boundary, while one exec reaches the child body "
-                "and moves its data-state from 'pending' to 'done'"
+                "page, so it stays scriptable); the scan pierces the frame and "
+                "reports the control with its place on the page, so the verbs "
+                "click lands in the child and moves its data-state from 'pending' "
+                "to 'done' - one exec reaches the same child body"
             ),
         ),
     ]
