@@ -28,9 +28,9 @@ Edge processes left behind on the bench profile after the run.
 
 | strategy | tasks | pass | fail | skip | calls | stdout bytes | elapsed | p50 | p90 | success |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| verbs | 7 | 6 | 0 | 1 | 34 | 54 536 | 16.34 s | 0.93 s | 10.17 s | 1.00 |
-| code | 7 | 7 | 0 | 0 | 7 | 4 987 | 3.22 s | 0.46 s | 0.49 s | 1.00 |
-| control | 7 | 0 | 7 | 0 | 7 | 1 939 | 3.19 s | 0.45 s | 0.48 s | 0.00 |
+| verbs | 8 | 7 | 0 | 1 | 36 | 55 752 | 17.38 s | 0.94 s | 10.11 s | 1.00 |
+| code | 8 | 8 | 0 | 0 | 8 | 5 571 | 3.74 s | 0.46 s | 0.49 s | 1.00 |
+| control | 8 | 0 | 8 | 0 | 8 | 2 217 | 3.58 s | 0.45 s | 0.47 s | 0.00 |
 
 `calls` are agent-facing CLI invocations; stdout bytes are a **context-cost
 proxy, not tokens**. `elapsed` is the sum of the per-task means.
@@ -39,22 +39,24 @@ proxy, not tokens**. `elapsed` is the sum of the per-task means.
 
 | task | strategy | calls | stdout bytes | mean s | p90 s | success | warmup run s | verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| checklist-20 | verbs | 21 | 34 719 | 10.26 | 10.42 | 1.00 | 10.56 | PASS |
-| checklist-20 | code | 1 | 924 | 0.48 | 0.53 | 1.00 | 0.51 | PASS |
-| form-submit | verbs | 5 | 4 304 | 2.39 | 2.53 | 1.00 | 2.34 | PASS |
-| form-submit | code | 1 | 643 | 0.47 | 0.50 | 1.00 | 0.46 | PASS |
+| checklist-20 | verbs | 21 | 34 719 | 10.26 | 10.57 | 1.00 | 10.75 | PASS |
+| checklist-20 | code | 1 | 924 | 0.47 | 0.50 | 1.00 | 0.48 | PASS |
+| form-submit | verbs | 5 | 4 304 | 2.30 | 2.41 | 1.00 | 2.27 | PASS |
+| form-submit | code | 1 | 643 | 0.48 | 0.55 | 1.00 | 0.47 | PASS |
 | read-rows | verbs | 0 | 0 | 0.00 | 0.00 | — | 0.00 | SKIP |
 | read-rows | code | 1 | 1 099 | 0.46 | 0.48 | 1.00 | 0.45 | PASS |
-| overlay-link | verbs | 2 | 1 321 | 0.90 | 0.92 | 1.00 | 0.91 | PASS |
-| overlay-link | code | 1 | 580 | 0.46 | 0.48 | 1.00 | 0.47 | PASS |
-| shadow-toggle | verbs | 2 | 1 273 | 0.95 | 1.08 | 1.00 | 0.91 | PASS |
-| shadow-toggle | code | 1 | 580 | 0.45 | 0.49 | 1.00 | 0.45 | PASS |
-| virtual-list | verbs | 2 | 11 690 | 0.94 | 0.97 | 1.00 | 1.01 | PASS |
-| virtual-list | code | 1 | 580 | 0.44 | 0.46 | 1.00 | 0.44 | PASS |
-| iframe-nested | verbs | 2 | 1 229 | 0.91 | 0.94 | 1.00 | 0.93 | PASS |
-| iframe-nested | code | 1 | 581 | 0.46 | 0.52 | 1.00 | 0.46 | PASS |
+| scrolled-click | verbs | 2 | 1 216 | 0.95 | 1.08 | 1.00 | 0.92 | PASS |
+| scrolled-click | code | 1 | 584 | 0.46 | 0.49 | 1.00 | 0.47 | PASS |
+| overlay-link | verbs | 2 | 1 321 | 0.95 | 1.02 | 1.00 | 0.92 | PASS |
+| overlay-link | code | 1 | 580 | 0.47 | 0.49 | 1.00 | 0.46 | PASS |
+| shadow-toggle | verbs | 2 | 1 273 | 1.00 | 1.24 | 1.00 | 1.15 | PASS |
+| shadow-toggle | code | 1 | 580 | 0.46 | 0.47 | 1.00 | 0.45 | PASS |
+| virtual-list | verbs | 2 | 11 690 | 0.94 | 0.97 | 1.00 | 0.92 | PASS |
+| virtual-list | code | 1 | 580 | 0.47 | 0.51 | 1.00 | 0.45 | PASS |
+| iframe-nested | verbs | 2 | 1 229 | 0.98 | 1.10 | 1.00 | 0.90 | PASS |
+| iframe-nested | code | 1 | 581 | 0.46 | 0.49 | 1.00 | 0.45 | PASS |
 
-Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
+Control rows: 8 tasks, 8 FAIL, 0 PASS, on all five repetitions (p90 0.47 s).
 
 ## What the numbers say
 
@@ -72,12 +74,14 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
    next to it — the frame boundary — is closed: `iframe-nested` is PASS.
 4. **The bench can still fail a route.** `overlay-link` was that row for the
    verbs route - the scan reported the link's centre, the click landed on the
-   transparent scrim, the page never activated - and it is PASS now: the
-   click is hit-tested, and a covered element is clicked on itself. What
-   keeps the pass column honest now is the demand the suite states (a
+   transparent scrim, the page never activated - and `scrolled-click` became
+   that row when the page scrolled itself: the scan reported the control in
+   document coordinates, and the click landed 400 px below it. Both are PASS
+   now: the click is hit-tested, and a covered element is clicked on itself.
+   What keeps the pass column honest now is the demand the suite states (a
    capability that regresses turns the run red) and the control route, which
    fails every task by construction.
-5. **The control never passes** (7/7 FAIL × 5 repetitions), and every page was
+5. **The control never passes** (8/8 FAIL × 5 repetitions), and every page was
    proven "not yet done" before the route ran (`pre_state_ok = true`).
 
 ## What changed since the 2026-11-28 run
@@ -104,6 +108,15 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
   The row costs 2 calls / 1.3 KB, the same shape as the shadow and frame
   rows, and the suite now demands it: `overlay-link` has to PASS for the
   verbs route too.
+* **A click on a scrolled page now goes to the control.** The DOM probe
+  reports an element where it is on the *page* - document coordinates, which
+  include the scroll - while a click has to be sent to where it is on the
+  *screen*. The two were confused, and the bench caught it: a page that
+  scrolls itself by 400 px made the verbs route FAIL while the code route
+  passed. The click now goes to the element's own screen point (through the
+  frame chain, so a control inside a same-origin frame lands in that frame).
+  The new page is `scrolled.html`, the task is `scrolled-click`, and the
+  suite demands it - so a regression here is red, not silent.
 * **The machine is faster, so the old seconds do not carry over.** The
   20-click route measured 14.98 s in the 2026-11-28 run, 10.11 s in the
   2026-12-07 run, 11.60 s on 2026-12-14 and 10.26 s in this one, with the
@@ -114,10 +127,10 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
 
 ## What the warmup changed, and what it did not
 
-* The cold first run is measurable: `checklist-20`/verbs took **10.56 s** as
-  the warmup and **10.26 s** as the mean of the five kept runs — about 0.3 s
-  (3 %) of the first run is cold start. The cheap rows show a much smaller
-  gap (form-submit/verbs 2.34 s cold vs 2.39 s kept; code and control ≈0.02 s),
+* The cold first run is measurable: `checklist-20`/verbs took **10.75 s** as
+  the warmup and **10.26 s** as the mean of the five kept runs — about 0.5 s
+  (5 %) of the first run is cold start. The cheap rows show a much smaller
+  gap (form-submit/verbs 2.27 s cold vs 2.30 s kept; code and control ≈0.02 s),
   which is what "little to warm up" looks like.
 * The p90 is the tail of the route's own cost, not the cold start: in the
   2026-11-28 round the verbs p90 was 14.62 s with no warmup and 14.83 s with
@@ -125,8 +138,8 @@ Control rows: 7 tasks, 7 FAIL, 0 PASS, on all five repetitions (p90 0.48 s).
   nearest-rank p90 is the maximum, and the 20-click route's per-click cost
   dominates it. So `--warmup` removes a known bias from the mean, and must not
   be sold as a p90 fix.
-* The honest reading of the tail: `checklist-20`/verbs is ≈10.4 s p90,
-  `code`/`control` are ≈0.5 s p90 across all seven tasks.
+* The honest reading of the tail: `checklist-20`/verbs is ≈10.6 s p90,
+  `code`/`control` are ≈0.5 s p90 across all eight tasks.
 
 ## What the gate added (2026-12-15)
 

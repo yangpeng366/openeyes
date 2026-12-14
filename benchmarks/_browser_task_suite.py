@@ -10,6 +10,8 @@ Every task here is one row of the spec's core suite:
     checklist-20   20 checkboxes, all of them must end up checked
     form-submit    3 labelled inputs + a submit button, result slot filled
     read-rows      50 rows of text, no page-text read verb in the fixed menu
+    scrolled-click the page scrolls itself, so a click has to go to the
+                   viewport point rather than to the reported page coordinate
     overlay-link   a transparent scrim covers the link, so a click at the
                    reported centre never reaches it
 
@@ -53,6 +55,7 @@ _CHECKED_COUNT_JS = "document.querySelectorAll('#checklist input[type=checkbox]:
 _FORM_RESULT_JS = "document.getElementById('result').textContent"
 _READOUT_JS = "document.body.dataset.readout || ''"
 _LINK_CLICKED_JS = "document.getElementById('overlay-link').dataset.clicked === '1'"
+_SCROLLED_CLICKED_JS = "document.getElementById('scrolled-target').dataset.clicked === '1'"
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,21 @@ def load_tasks() -> list[Task]:
                 "compares the readout with its own rows and publishes ok:50 on "
                 "body[data-readout], so the judged value is the page's verdict on "
                 "the transcription, not a value the route wrote itself."
+            ),
+        ),
+        Task(
+            id="scrolled-click",
+            page="scrolled.html",
+            expect_js=_SCROLLED_CLICKED_JS,
+            expected=True,
+            targets=("scrolled-target",),
+            must_pass=("code", "verbs"),
+            note=(
+                "the page scrolls itself by 400 px, so the control is below the "
+                "fold and visible: the scan reports it in document coordinates "
+                "(which include the scroll) while a click has to be sent to the "
+                "viewport point, which is 400 px higher. A click sent to the "
+                "reported centre lands on the spacer and the marker stays unset."
             ),
         ),
         Task(

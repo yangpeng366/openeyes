@@ -137,9 +137,16 @@ DOM_JS_TEMPLATE = """(function() {
 
 
 #: JS: find one element by selector - through open shadow roots and
-#: same-origin frames - and report where it sits on the page. The focus
-#: probe and the click probe share it, so both answer "the same element":
-#: a hit test is only meaningful against the element the caller means.
+#: same-origin frames - and report where it sits. The focus probe and the
+#: click probe share it, so both answer "the same element": a hit test is
+#: only meaningful against the element the caller means.
+#:
+#: Two places are reported, because a page has two. ``x``/``y`` are the
+#: element's top-left in *document* coordinates - the page origin, scroll
+#: included - which is how the CDP backend reports every element.
+#: ``vx``/``vy`` are its centre in *viewport* coordinates - where it is on
+#: the screen - which is where a click has to be sent: on a scrolled page
+#: the two are as far apart as the scroll.
 FIND_BY_SELECTOR_JS = """(function() {
   function openeyesLabel(el) {
   if (!el) return "";
@@ -163,6 +170,8 @@ FIND_BY_SELECTOR_JS = """(function() {
           el: el, doc: doc, win: win,
           x: r.left + offX + TOP_SCROLL_X,
           y: r.top + offY + TOP_SCROLL_Y,
+          vx: offX + r.left + r.width / 2,
+          vy: offY + r.top + r.height / 2,
           w: r.width, h: r.height,
           label: openeyesLabel(el),
         });

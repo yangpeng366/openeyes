@@ -519,10 +519,16 @@ def click_center(conn, element: Element) -> dict:
         return {"method": "dom", "clicked": bool(outcome.get("ok")),
                 "covered_by": probe.get("covered_by", ""),
                 "reason": probe.get("reason", "")}
-    common = {"x": float(cx), "y": float(cy), "button": "left", "clickCount": 1, "buttons": 1}
+    # The click goes to the point where the element is on the screen. The
+    # reported centre is where it is on the page, and the two differ by the
+    # scroll: a click sent to the page coordinate lands on whatever is
+    # that many pixels further down.
+    px = probe.get("vx", cx)
+    py = probe.get("vy", cy)
+    common = {"x": float(px), "y": float(py), "button": "left", "clickCount": 1, "buttons": 1}
     conn.call("Input.dispatchMouseEvent", {"type": "mousePressed", **common})
     time.sleep(0.02)
-    conn.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": float(cx), "y": float(cy), "button": "left", "clickCount": 1, "buttons": 0})
+    conn.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": float(px), "y": float(py), "button": "left", "clickCount": 1, "buttons": 0})
     return {"method": "mouse", "clicked": True, "covered_by": "",
             "reason": probe.get("reason", "")}
 
@@ -560,12 +566,17 @@ _HIT_TEST_JS = """(function(sel, wantX, wantY) {
   var r = el.getBoundingClientRect();
   var top = null;
   try { top = hit.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } catch (e) { top = null; }
-  if (!top) return {found: true, covered: true, covered_by: "(nothing)", reason: "nothing is at the element's centre"};
+  // The point to click: the element's centre where it is on the screen.
+  // The reported centre is a place on the page, and on a scrolled page the
+  // two are as far apart as the scroll.
+  var vx = hit.vx, vy = hit.vy;
+  if (!top) return {found: true, covered: true, covered_by: "(nothing)", reason: "nothing is at the element's centre", vx: vx, vy: vy};
   if (top === el || (el.contains && el.contains(top))) {
-    return {found: true, covered: false, covered_by: "", reason: ""};
+    return {found: true, covered: false, covered_by: "", reason: "", vx: vx, vy: vy};
   }
   return {found: true, covered: true, covered_by: __openeyes.label(top),
-          reason: "the element's centre is covered by " + __openeyes.label(top)};
+          reason: "the element's centre is covered by " + __openeyes.label(top),
+          vx: vx, vy: vy};
 })(arguments[0], arguments[1], arguments[2])"""
 
 #: Click the element itself, in the page's own JavaScript. This is the

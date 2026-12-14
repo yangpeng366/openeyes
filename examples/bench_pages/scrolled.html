@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bench - scrolled click</title>
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { padding: 12px; font-family: sans-serif; }
+  /* The spacer pushes the control below the fold. */
+  #spacer { height: 700px; }
+  #scrolled-target { padding: 8px 12px; }
+</style>
+</head>
+<!--
+  Browser-task bench fixture (core suite): a click on a scrolled page.
+  Self-contained: no external asset, no network, no alert/prompt, no
+  randomness, no timers. The page scrolls itself once, at parse time, so
+  the control sits 400 px below the fold and stays visible.
+
+  The page is about two coordinate spaces. The scan reports a control where
+  it is on the *page* - document coordinates, which include the scroll - and
+  the click has to be sent to where the control is on the *screen* -
+  viewport coordinates, which are 400 px higher. A click sent to the
+  reported centre lands on the spacer instead of on the button.
+
+  State starts "not yet done": the button carries no data-clicked marker
+  until it is clicked.
+-->
+<body>
+<h1>scrolled click</h1>
+<p>The page scrolled itself by 400 px before anything else happened, so the
+   button is below the fold and visible. The scan reports it in document
+   coordinates; a click has to go to the viewport point, which is 400 px
+   higher. Getting the two apart is the whole point of this page.</p>
+<div id="spacer"></div>
+<button type="button" id="scrolled-target" aria-label="scrolled-target">scrolled-target</button>
+<p>Clicked marker: <span id="clicked-flag">(unset)</span></p>
+<script>
+  window.scrollTo(0, 400);
+  var btn = document.getElementById('scrolled-target');
+  btn.addEventListener('click', function () {
+    btn.setAttribute('data-clicked', '1');
+    document.getElementById('clicked-flag').textContent = 'data-clicked=1';
+  });
+</script>
+</body>
+</html>

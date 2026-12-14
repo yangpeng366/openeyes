@@ -53,6 +53,14 @@ on the element, in the page's own JavaScript, and the receipt carries
 (`note`) - a click that did not go through the pointer is not the same
 thing as one that did, and the caller has to be able to tell them apart.
 A click that was not covered is `method: "mouse"`.
+
+A click goes to where the element is on the **screen**. The CDP backend
+reports every element in *document* coordinates - the page origin, scroll
+included - so a reported centre is a place on the page, not a place on the
+screen; the two are as far apart as the scroll. The click path reads the
+element's own screen point (through the frame chain, so a control inside a
+same-origin frame lands in that frame) and sends the pointer there. The
+BiDi backend reports viewport coordinates already and needs no conversion.
 `browser_click` uses the compatibility switch `go: false`. Omitting `go`, passing `false`, or passing no value must return the resolved target with `clicked: false` and `would_click: true`. Only `go: true` may click.
 
 `browser_type` may connect and scan the DOM during dry-run when a selector is supplied so it can return the resolved target; it must not focus, insert text, or press Enter. When `url_contains` is supplied it must be forwarded to the underlying page selector so a mismatched tab fails closed before any text is sent, even when no element selector is supplied. A matched call also reports the resolved page as `target_url`, including when an element selector is supplied. `browser_shot` dry-run resolves a matching page URL but returns the requested output path without creating it.

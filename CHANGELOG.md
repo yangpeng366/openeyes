@@ -59,6 +59,17 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **A click on a scrolled page now goes to the control, not to whatever is that many
+  pixels further down.** The DOM probe reports an element where it is on the *page* -
+  document coordinates, which include the scroll - while a click has to be sent to
+  where the element is on the *screen*, which is as far apart as the scroll. The two
+  were confused: on a page scrolled by 400 px the click landed 400 px below the
+  control, and the bench measured it as a failing task (`scrolled-click`, verbs FAIL
+  against a code route that passes). The click is now sent to the element's own
+  screen point, which the hit test reports while it looks for the element - the
+  element's place in the frame chain included, so a control inside a same-origin
+  frame lands in the frame too. The new bench page scrolls itself and the suite now
+  demands the row, so a regression here is red instead of silent.
 - **A control that something was covering is now clicked anyway, and the receipt says so.**
   A page can put a transparent scrim over a control: the element is there, the scan
   reports it, and a coordinate click lands on the scrim instead - the browser-task

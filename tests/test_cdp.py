@@ -213,6 +213,22 @@ def test_a_covered_element_is_clicked_directly_and_the_cover_is_named():
     assert "click()" in conn.evaluate.call_args_list[1].args[0]
 
 
+def test_the_click_goes_to_the_point_where_the_element_is_on_the_screen():
+    """A scrolled page: the reported centre is on the page, not on screen."""
+    conn = MagicMock()
+    conn.evaluate = MagicMock(return_value={"found": True, "covered": False,
+                                            "covered_by": "", "reason": "",
+                                            "vx": 300, "vy": 120})
+    from openeyes.core.schema import BBox, Center, Element
+    e = Element(backend="cdp", control_type="Button", name="x",
+                bbox=BBox(295, 495, 10, 10), center=Center(300, 500))
+    report = cdpmod.click_center(conn, e)
+    sent = conn.call.call_args_list[0].args[1]
+    assert sent["x"] == 300
+    assert sent["y"] == 120
+    assert report["method"] == "mouse"
+
+
 def test_a_hit_test_that_cannot_answer_still_clicks_through_the_pointer():
     """A probe that fails must not turn into a click that does nothing."""
     conn = MagicMock()
