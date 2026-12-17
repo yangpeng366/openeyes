@@ -52,6 +52,7 @@ from openeyes.record import (  # noqa: E402
     Replayer,
     Trajectory,
     choose_expect,
+    element_names,
 )
 
 
@@ -148,6 +149,32 @@ def learn_revealed_names(hwnd: int, anchor, attempts: int = 2) -> list[str]:
 
 
 
+def _ensure_revealed_gone(hwnd: int, anchor, revealed: list[str]) -> bool:
+    """Leave the window the way the learning found it.
+
+    The menu is a toggle: a second click closes it. The learning phase opens
+    it, and the replay then clicks the same anchor - on an *open* menu that
+    click closes it, so the learned expectation could never be observed and
+    the step came back failed. Close it again and check, using the names the
+    learning itself revealed.
+    """
+    for _ in range(3):
+        openeyes.send_hotkey("esc")
+        time.sleep(0.3)
+        visible = element_names(openeyes.detect_elements(hwnd, restore=True))
+        if not (set(revealed) & visible):
+            return True
+        openeyes.click_by_selector(
+            hwnd=hwnd,
+            name_contains=(anchor.name or None),
+            control_type=(anchor.control_type or None),
+            automation_id=((anchor.automation_id or "").strip() or None),
+            dry_run=False,
+        )
+        time.sleep(0.6)
+    return False
+
+
 def build_trajectory(window, anchor, revealed: list[str], failure: bool) -> Trajectory:
     recorder = Recorder()
     recorder.start(
@@ -240,6 +267,11 @@ def main() -> int:
               "`unverified`.")
         _safe(f"  ! live input goes to the FOREGROUND window; activate the target "
               f"first: eyes focus --window {window.hwnd} --go")
+
+    # The learning left the menu open; the replay click would then close it.
+    if revealed:
+        closed = _ensure_revealed_gone(window.hwnd, anchor, revealed)
+        _safe(f"reset  : menu closed before the replay = {closed}")
 
     trajectory = build_trajectory(window, anchor, revealed, args.with_failure)
     out = Path(args.out)

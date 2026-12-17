@@ -7,6 +7,17 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The demo closes what it opened, and the replay comes back verified.** The
+  learning phase opens the Notepad menu and the replay then clicks the same
+  anchor - on an *open* menu that click closes it, so the learned expectation
+  could never be observed and the step came back failed. The menu is a toggle
+  (measured: one click opens it, the next closes it, Esc closes it too), so
+  `examples/record_demo_expect.py` now closes it again - verified against the
+  names the learning itself revealed - before replaying. Real run on Windows 11
+  Notepad: `0: verified / 1: unverified / 0 failed`, exit 0. The deeper gap is
+  recorded in `docs/RECORD_DESIGN.md`: the replayer checks that the expectation
+  does not hold before the action, but it does not ensure the action's
+  *precondition* holds - for a toggle those are not the same thing.
 - **The downstream artefacts carry the learned expectation.** A trajectory that
   knows what should change had no way to say so downstream: `to_codex_skill` and
   `to_natural_language` dropped `meta.expect` entirely, so a text LLM reading
