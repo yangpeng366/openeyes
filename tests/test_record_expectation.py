@@ -12,16 +12,25 @@ learner runs against a fake.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
+import yaml
 
 from openeyes.record import (
     ExpectationLearner,
     Recorder,
+    Trajectory,
+    UIAEvent,
     choose_expect,
     element_names,
     learn_expectation,
     revealed_names,
+    to_natural_language,
 )
+from openeyes.record.export.action_receipt import to_action_receipt
+from openeyes.record.export.codex_skill import to_codex_skill
+from openeyes.record.export.opencua import to_opencua_trajectory
 from openeyes.record.replayer import Replayer
 
 
@@ -231,3 +240,101 @@ def test_a_learned_expectation_makes_the_replay_verified():
     assert action["status"] == "verified"
     assert action["sent"] is True
     assert report.to_dict()["summary"]["all_effect_verified"] is True
+
+
+# ---------------------------------------------------------------------------
+# The downstream artefacts carry the expectation
+# ---------------------------------------------------------------------------
+
+def _traj_with_expectation():
+    """Two steps: one knows what to expect, one does not."""
+    trajectory = Trajectory.new("expect-export", app_name="Notepad")
+    trajectory.add(UIAEvent(
+        ts=1.0, action="click",
+        element={"backend": "uia", "control_type": "Button", "name": "Submit",
+                 "automation_id": "btn_submit", "center": {"x": 10, "y": 20}},
+        selector="automation_id=btn_submit", intent="open the dialog",
+        meta={"expect": {"element": {"name_contains": "SaveDialog"},
+                         "timeout": 3.0}},
+    ))
+    trajectory.add(UIAEvent(
+        ts=2.0, action="click",
+        element={"backend": "uia", "control_type": "Button", "name": "Cancel",
+                 "automation_id": "btn_cancel", "center": {"x": 10, "y": 40}},
+        selector="automation_id=btn_cancel", intent="leave it",
+    ))
+    trajectory.close()
+    return trajectory
+
+
+def test_the_codex_skill_table_carries_the_expectation():
+    """The skill is what a text LLM reads - it must say what to expect."""
+    md = to_codex_skill(_traj_with_expectation(), description="Save a document")
+
+    assert "| # | Action | Target | Intent | Expect |" in md
+    row = [line for line in md.splitlines() if line.startswith("| 1 |")][0]
+    assert 'whose name contains "SaveDialog" appears' in row
+    # the step without an expectation gets an empty cell, not a guess
+    other = [line for line in md.splitlines() if line.startswith("| 2 |")][0]
+    assert other.rstrip().endswith("|")
+    assert "SaveDialog" not in other
+
+
+def test_the_natural_language_view_carries_the_expectation():
+    """The plain-English rendering says what must be true afterwards."""
+    text = to_natural_language(_traj_with_expectation())
+
+    assert "Expect: an element whose name contains \"SaveDialog\" appears" in text
+    # only the step that carries one gets the line
+    assert text.count("Expect:") == 1
+
+
+def test_the_opencua_thought_carries_the_expectation():
+    """AgentNet keeps the forecast of the next state inside the thought.
+
+    Upstream has no separate field for it, so the expectation rides along in
+    the thought text - and the step keeps exactly the shape it had.
+    """
+    jsonl = to_opencua_trajectory(_traj_with_expectation())
+    steps = [json.loads(line) for line in jsonl.splitlines()[1:] if line.strip()]
+
+    assert 'expect: an element whose name contains "SaveDialog" appears' in steps[0]["thought"]
+    # the intent is still there, and the step object gained no field
+    assert steps[0]["thought"].startswith("open the dialog")
+    assert set(steps[0]) == {"step_index", "timestamp", "observation", "thought", "action"}
+    assert "expect:" not in steps[1]["thought"]
+
+
+# The v0.5.0 receipt schema is closed: every object forbids extra keys.
+# The allowed key sets are pinned here so a future field cannot slip in.
+_RECEIPT_EVENT_KEYS = {
+    "event_id", "version", "parent_receipt_id", "sequence_index", "timestamp",
+    "actor", "environment", "event", "target", "input", "state", "consent",
+    "result", "risk",
+}
+
+
+def test_the_receipt_summary_carries_the_expectation():
+    """A closed schema has no slot for a proof, so it rides in the summary."""
+    yaml_text = to_action_receipt(_traj_with_expectation())
+
+    assert 'Expect: an element whose name contains \\"SaveDialog\\" appears.' in yaml_text
+
+
+def test_the_receipt_keeps_the_closed_v050_shape():
+    """Carrying the expectation must not invent a field the schema forbids.
+
+    The standard's objects are ``additionalProperties: false``, so a new key
+    would make the receipt invalid for every consumer that validates it.
+    """
+    docs = [doc for doc in yaml.safe_load_all(to_action_receipt(_traj_with_expectation()))
+            if doc]
+    events = [doc["ui_action_event"] for doc in docs if "ui_action_event" in doc]
+
+    assert events, "the receipt carries no ui_action_event"
+    for event in events:
+        assert set(event) <= _RECEIPT_EVENT_KEYS
+        assert set(event["result"]) == {"status", "summary"}
+        assert set(event["state"]) == {"before_hash", "after_hash"}
+    # the status enum has no room for "expected" - a recording has no outcome
+    assert {event["result"]["status"] for event in events} == {"pending"}

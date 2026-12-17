@@ -7,6 +7,23 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The downstream artefacts carry the learned expectation.** A trajectory that
+  knows what should change had no way to say so downstream: `to_codex_skill` and
+  `to_natural_language` dropped `meta.expect` entirely, so a text LLM reading
+  the skill could not tell what "worked" was supposed to look like. All four
+  exports now carry it, each the way its own format allows: a new `Expect`
+  column in the Codex skill table, an `Expect:` line under each step in the
+  natural-language view, the `thought` text in OpenCUA AgentNet (upstream keeps
+  the forecast of the next state inside the CoT, so no new field is invented),
+  and the free-text `result.summary` in the ai-action-trace receipt - the v0.5.0
+  schema is closed (`additionalProperties: false`) and has no slot for it, and
+  `status` stays "pending" because a recording has no outcome yet. The wording
+  comes from the replayer's own normaliser, so it states exactly what a replay
+  would check. Tests: `test_the_codex_skill_table_carries_the_expectation`,
+  `test_the_natural_language_view_carries_the_expectation`,
+  `test_the_opencua_thought_carries_the_expectation`,
+  `test_the_receipt_summary_carries_the_expectation`,
+  `test_the_receipt_keeps_the_closed_v050_shape`.
 - **The Recorder can learn its own expectation.** A recording carried no proof, so a replay could
   only come back `unverified` - nothing in the trajectory said what the action was supposed to
   change. `openeyes.record.expectation` learns it: the element names before and after the

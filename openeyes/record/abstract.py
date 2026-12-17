@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .event import InputEvent, Trajectory, UIAEvent
+from .expectation import describe_step_expectation
 
 
 @dataclass
@@ -183,22 +184,27 @@ def to_natural_language(trajectory: Trajectory) -> str:
                 lines.append(f"{i}. Wait {step.duration_ms or 500} ms")
             else:
                 lines.append(f"{i}. {step.action}")
-            continue
-        ed = step.element
-        name = (ed.get("name") or "").strip()
-        ctype = (ed.get("control_type") or "").strip()
-        if step.action == "type":
-            text = step.input_text or ""
-            if len(text) > 60:
-                text = text[:57] + "..."
-            intent = f" - {step.intent}" if step.intent else ""
-            lines.append(f'{i}. Type "{text}" into {ctype} "{name}"{intent}')
-        elif step.action == "click" or step.action.endswith("_click"):
-            intent = f" - {step.intent}" if step.intent else ""
-            lines.append(f'{i}. {step.action.replace("_", " ").capitalize()} on {ctype} "{name}"{intent}')
         else:
-            intent = f" - {step.intent}" if step.intent else ""
-            lines.append(f'{i}. {step.action} on {ctype} "{name}"{intent}')
+            ed = step.element
+            name = (ed.get("name") or "").strip()
+            ctype = (ed.get("control_type") or "").strip()
+            if step.action == "type":
+                text = step.input_text or ""
+                if len(text) > 60:
+                    text = text[:57] + "..."
+                intent = f" - {step.intent}" if step.intent else ""
+                lines.append(f'{i}. Type "{text}" into {ctype} "{name}"{intent}')
+            elif step.action == "click" or step.action.endswith("_click"):
+                intent = f" - {step.intent}" if step.intent else ""
+                lines.append(f'{i}. {step.action.replace("_", " ").capitalize()} on {ctype} "{name}"{intent}')
+            else:
+                intent = f" - {step.intent}" if step.intent else ""
+                lines.append(f'{i}. {step.action} on {ctype} "{name}"{intent}')
+        # What must be true after the step: the proof the recording carries.
+        # Without it a reader cannot tell a step that had to change anything.
+        expect = describe_step_expectation(step)
+        if expect:
+            lines.append(f"   Expect: {expect}")
     lines.append("")
     return "\n".join(lines)
 

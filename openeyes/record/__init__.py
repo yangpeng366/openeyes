@@ -26,6 +26,8 @@ from .event import InputEvent, Trajectory, UIAEvent
 from .expectation import (
     ExpectationLearner,
     choose_expect,
+    describe_expectation,
+    describe_step_expectation,
     element_names,
     learn_expectation,
     revealed_names,
@@ -40,6 +42,7 @@ __all__ = [
     "UIAEvent", "InputEvent", "Trajectory",
     "Recorder", "Replayer",
     "ExpectationLearner", "learn_expectation", "element_names",
+    "describe_expectation", "describe_step_expectation",
     "revealed_names", "choose_expect",
     "merge_trajectories", "to_natural_language", "graph_to_natural_language",
     "generate_trajectory_from_prompt", "LLMUnavailable", "hybrid_generate",

@@ -265,6 +265,22 @@ expect = learner.learn_into(rec, lambda: click())  # 动作真跑一遍
 
 样例 `examples/record_demo_expect.py` 现在直接用这套库函数，不再自带一份拷贝。
 
+### 下游产物带上学到的期望
+
+学到的期望若只停在轨迹里，纯文本 LLM 看不到——而 LLM 恰恰是这些产物的读者。
+故四种产物都带上它，各按其格式自身的规矩来：
+
+| 产物 | 期望落在哪 | 依据 |
+|---|---|---|
+| Codex `SKILL.md` | 步骤表新增 `Expect` 列 | 纯文本，给 agent 读 |
+| `to_natural_language` | 步骤下一行 `Expect: ...` | 纯文本，给 LLM 读 |
+| OpenCUA AgentNet JSONL | 并入 `thought` | 上游把「对下一状态的预测」放在 CoT 文本里，不另造字段 |
+| ai-action-trace YAML | 并入 `result.summary` | v0.5.0 每个对象都是 `additionalProperties: false`，无可加的槽位；`status` 枚举也无「已期望」一说，录制时结果本就是 `pending` |
+
+措辞由回放器自己的归一化结果生成（`normalize_expectation`），所以文字说的与回放真正
+会判的是同一件事：`name_contains` 是子串匹配、`control_type` 是全等、`present: false`
+是「消失」而非「出现」。没有期望的步骤不留痕，也不猜。
+
 ### 前车之鉴：`--live` 的输入只到前台窗口
 
 `click_selector` / `click_xy` 走的是真实鼠标坐标，**不会先把目标窗口提到

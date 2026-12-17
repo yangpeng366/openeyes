@@ -15,6 +15,7 @@ import time
 import uuid
 
 from ..event import InputEvent, Trajectory, UIAEvent
+from ..expectation import describe_step_expectation
 
 
 def _state_fingerprint(app_name: str, window_title: str, hwnd: int) -> str:
@@ -146,7 +147,14 @@ def to_action_receipt(traj: Trajectory, *, human_prompt: str = "", surface: str 
         lines.append("    approved: true")
         lines.append("  result:")
         lines.append("    status: \"pending\"")
-        lines.append(f"    summary: \"Recorded step '{_label_for(step)}'.\"")
+        # The v0.5.0 schema is closed (additionalProperties: false) and has no
+        # slot for an expectation, so the proof rides along in the free-text
+        # summary. ``status`` stays "pending": a recording has no outcome yet.
+        summary = f"Recorded step '{_label_for(step)}'."
+        expect = describe_step_expectation(step)
+        if expect:
+            summary += f" Expect: {expect}."
+        lines.append(f"    summary: \"{summary.replace(chr(34), chr(92)+chr(34))}\"")
         lines.append("  risk:")
         lines.append("    level: \"low\"")
         lines.append("    reversible: true")

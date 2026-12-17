@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 
 from ..event import Trajectory
+from ..expectation import describe_step_expectation
 
 _SKILL_NAME_MAX = 64
 
@@ -75,9 +76,10 @@ def to_codex_skill(traj: Trajectory, *, description: str = "", model_hint: str =
     lines.append("")
     lines.append("## Steps")
     lines.append("")
-    lines.append("| # | Action | Target | Intent |")
-    lines.append("|---|---|---|---|")
+    lines.append("| # | Action | Target | Intent | Expect |")
+    lines.append("|---|---|---|---|---|")
     for i, step in enumerate(traj.steps, 1):
+        expect = describe_step_expectation(step).replace("|", "\\|")
         if hasattr(step, "element"):
             ed = step.element
             name = (ed.get("name") or "").replace("|", "\\|").strip()
@@ -89,16 +91,16 @@ def to_codex_skill(traj: Trajectory, *, description: str = "", model_hint: str =
                 target = f"`{step.input_text or ''}` -> {ctype} \"{name}\""
             else:
                 target = f"{ctype} \"{name}\" (`{sel}`)"
-            lines.append(f"| {i} | `{act}` | {target} | {intent} |")
+            lines.append(f"| {i} | `{act}` | {target} | {intent} | {expect} |")
         else:
             # InputEvent
             act = step.action
             if act == "hotkey":
-                lines.append(f"| {i} | `hotkey` | `{step.combo}` | {step.intent} |")
+                lines.append(f"| {i} | `hotkey` | `{step.combo}` | {step.intent} | {expect} |")
             elif act == "wait":
-                lines.append(f"| {i} | `wait` | {step.duration_ms} ms | {step.intent} |")
+                lines.append(f"| {i} | `wait` | {step.duration_ms} ms | {step.intent} | {expect} |")
             else:
-                lines.append(f"| {i} | `{act}` | - | {step.intent} |")
+                lines.append(f"| {i} | `{act}` | - | {step.intent} | {expect} |")
     lines.append("")
     lines.append("## Notes")
     lines.append("")

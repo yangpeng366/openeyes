@@ -2,7 +2,7 @@
 
 Each step is one JSON object on its own line, with:
   - observation: structured element tree snapshot (no image)
-  - thought: optional intent
+  - thought: optional intent, plus what must be true afterwards
   - action: pyautogui-style string OR structured selector action
 """
 from __future__ import annotations
@@ -10,6 +10,22 @@ from __future__ import annotations
 import json
 
 from ..event import Trajectory, UIAEvent
+from ..expectation import describe_step_expectation
+
+
+def _thought(step) -> str:
+    """The CoT line: the intent, plus the expectation when the step has one.
+
+    Upstream AgentNet keeps the forecast of the next state inside the thought
+    text - that is where "what should happen next" belongs - so the learned
+    expectation rides along in the thought instead of inventing a field the
+    format does not have.
+    """
+    thought = step.intent or ""
+    expect = describe_step_expectation(step)
+    if not expect:
+        return thought
+    return f"{thought}; expect: {expect}" if thought else f"expect: {expect}"
 
 
 def to_opencua_trajectory(traj: Trajectory) -> str:
@@ -55,7 +71,7 @@ def to_opencua_trajectory(traj: Trajectory) -> str:
                 "step_index": i,
                 "timestamp": step.ts,
                 "observation": obs,
-                "thought": step.intent or "",
+                "thought": _thought(step),
                 "action": action,
             }
         else:
@@ -70,7 +86,7 @@ def to_opencua_trajectory(traj: Trajectory) -> str:
                 "step_index": i,
                 "timestamp": step.ts,
                 "observation": obs,
-                "thought": step.intent or "",
+                "thought": _thought(step),
                 "action": action,
             }
         out.append(json.dumps(line_obj, ensure_ascii=False))

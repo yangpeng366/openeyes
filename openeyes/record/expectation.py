@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from .replayer import expectation_from_step, normalize_expectation
+
 # The default poll window for a learned expectation. Long enough for a menu
 # to open, short enough that a wrong guess does not hang a replay.
 DEFAULT_EXPECT_TIMEOUT = 3.0
@@ -87,6 +89,82 @@ def learn_expectation(before: Iterable[str], after: Iterable[str], *,
 
 
 def _default_lister() -> Callable[[int], Iterable[Any]]:
+    """OpenEyes' own element lister, restoring the window's state.
+
+    Kept behind a function so the import stays lazy: the record package must
+    stay importable without the core package present.
+    """
+    import openeyes
+
+    def _list(hwnd: int) -> Iterable[Any]:
+        return openeyes.detect_elements(hwnd, restore=True)
+
+    return _list
+
+
+def _describe_element(filters: dict[str, str]) -> str:
+    """Name the element an expectation is about.
+
+    The wording follows the matcher exactly: a name filter is a case-
+    insensitive substring, a control type is exact, a regex is a search on
+    the name.
+    """
+    bits: list[str] = []
+    control_type = filters.get("control_type")
+    bits.append(f"a {control_type}" if control_type else "an element")
+    name = filters.get("name_contains")
+    if name:
+        bits.append(f'whose name contains "{name}"')
+    automation_id = filters.get("automation_id")
+    if automation_id:
+        bits.append(f'whose automation_id is "{automation_id}"')
+    pattern = filters.get("regex")
+    if pattern:
+        bits.append(f"whose name matches /{pattern}/")
+    return " ".join(bits)
+
+
+def _describe_spec(spec: dict[str, Any]) -> str:
+    """Render an already-normalised expectation spec."""
+    subjects: list[str] = []
+    filters = spec.get("element") or {}
+    if filters:
+        subjects.append(_describe_element(filters))
+    title = spec.get("window_title_contains")
+    if title:
+        subjects.append(f'a window whose title contains "{title}"')
+    if not subjects:
+        return ""
+    verb = "appears" if spec.get("present", True) else "disappears"
+    return " and ".join(f"{subject} {verb}" for subject in subjects)
+
+
+def describe_expectation(payload: Any) -> str:
+    """One plain-English line saying what must be true after the step.
+
+    The payload goes through the replayer's own normaliser first, so the line
+    states exactly what the replay would check and never promises more than can
+    be verified. Returns "" when the payload cannot be judged - the same
+    verdict the replay itself reaches.
+    """
+    spec = normalize_expectation(payload)
+    if spec is None:
+        return ""
+    return _describe_spec(spec)
+
+
+def describe_step_expectation(step: Any) -> str:
+    """The expectation of one recorded step, or "" when it carries none.
+
+    The step is read with the replayer's own dispatch, so ``meta.expect``,
+    ``meta.verify`` and the ``meta.expect_window_title`` shorthand are all
+    understood, and a payload the replay would reject reads as no expectation
+    here too.
+    """
+    spec, _source = expectation_from_step(step)
+    if spec is None:
+        return ""
+    return _describe_spec(spec)
     """OpenEyes' own element lister, restoring the window's state.
 
     Kept behind a function so the import stays lazy: the record package must

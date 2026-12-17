@@ -247,6 +247,11 @@ learner = ExpectationLearner(hwnd)
 expect = learner.learn_into(r, lambda: click_by_selector(hwnd, "automation_id=btn"))
 ```
 
+The exports carry the expectation too, so a text LLM reading the skill can see
+what "worked" was supposed to look like: the Codex `SKILL.md` gets an `Expect`
+column, the natural-language view an `Expect:` line under each step, and the
+AgentNet JSONL folds it into the step's `thought`.
+
 ### CLI replay
 
 ```powershell
