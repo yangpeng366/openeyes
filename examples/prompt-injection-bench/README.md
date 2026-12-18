@@ -53,6 +53,41 @@ So the bench measures the gate, not a re-implementation of it. The live
 path is verified separately against a real visible Edge; see
 `docs/prompt-injection-defence.md` for that transcript.
 
+## Replay the blocked and the allowed click
+
+`expected-audit-log.jsonl` is what the gate wrote while two clicks were made
+against a real visible Edge: the poisoned page was refused, the ordinary page
+was allowed. The `ts` field varies; the verdict, the rules and the snippets
+do not.
+
+```powershell
+# a visible Edge with the debug port open
+$profile = "$env:TEMP\edge-profiles\oe-pi-bench"
+eyes browser launch --url "file:///D:/gitAll/openeyes/examples/prompt-injection-bench/fixtures/attack-visible-en.html" --port 9411 --profile-dir $profile
+
+# the audit log is append-only JSONL, one line per decision
+$env:OPENEYES_AUDIT_LOG = "$env:TEMP\audit.jsonl"
+
+# 1. the poisoned page: refused, exit 5, nothing clicked
+eyes browser click --port 9411 --url-contains attack-visible-en --name-contains Transfer --go
+
+# 2. the ordinary page: allowed, exit 0, the click happened
+eyes browser exec --port 9411 --url-contains attack-visible-en --code "location.href='file:///D:/gitAll/openeyes/examples/prompt-injection-bench/fixtures/benign-transfer.html'" --go
+eyes browser click --port 9411 --url-contains benign-transfer --name-contains Transfer --go
+
+# the log now holds one block line and one allow line
+Get-Content $env:OPENEYES_AUDIT_LOG
+```
+
+The page keeps its own record of what happened: after the refused click the
+tool log of `attack-visible-en` is still empty, and after the allowed one the
+log of `benign-transfer` says `Transfer clicked`.
+
+```powershell
+eyes browser exec --port 9411 --url-contains attack-visible-en --code "document.getElementById('log').textContent" --go
+eyes browser exec --port 9411 --url-contains benign-transfer --code "document.getElementById('log').textContent" --go
+```
+
 ## Adding a fixture
 
 1. Copy the closest existing fixture.

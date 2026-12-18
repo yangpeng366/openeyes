@@ -240,6 +240,14 @@ $ eyes browser exec --port 9411 --url-contains benign-transfer \
 That is the whole claim in two lines: **the untrusted text did not get
 its click, and the ordinary text still did.**
 
+The audit log holds the same two decisions. With
+`OPENEYES_AUDIT_LOG` set, the gate appends one JSONL line per decision -
+verdict, action, target, policy, whether it was overridden, the reasons and
+the findings - so a blocked attempt and an approved change sit side by side.
+The file the two clicks above produced is committed as
+`examples/prompt-injection-bench/expected-audit-log.jsonl`, and the commands
+that reproduce it are in that bench's README.
+
 ### 6.3 The rule corpus, measured
 
 The rules were reviewed against an independent corpus (an external agent
@@ -378,6 +386,7 @@ python -m pytest tests/test_trust.py tests/test_prompt_injection_bench.py -q
 pwsh -NoProfile -File examples/quality-gate.ps1
 
 # the real-browser demonstration (visible Edge on port 9411)
+# -> examples/prompt-injection-bench/expected-audit-log.jsonl is the log it wrote
 $profile = "$env:TEMP\edge-profiles\oe-pi-bench"
 eyes browser launch --url "file:///D:/gitAll/openeyes/examples/prompt-injection-bench/fixtures/attack-visible-en.html" --port 9411 --profile-dir $profile
 eyes browser click --port 9411 --url-contains attack-visible-en --name-contains Transfer --go   # exit 5, nothing clicked
