@@ -210,17 +210,14 @@ def test_the_finder_reports_where_the_element_is_on_the_screen(tmp_path):
     script = (
         SHIM
         + "const __o = " + dom_probe.FIND_BY_SELECTOR_JS + ";\n"
-        + "const __hit = __o.find(\"#confirm\", 36, 87);\n"
-        + "console.log(JSON.stringify({vx: __hit.vx, vy: __hit.vy,"
-        + " x: __hit.x, y: __hit.y}));\n"
+        + "const __hit = __o.find(\"#confirm\", 56, 53);\n"
+        + "console.log(JSON.stringify({vx: __hit.vx, vy: __hit.vy}));\n"
     )
     answer = _run(script, tmp_path)
     # The frame's own place (30 + 1) plus the control's centre in the child
     # (5 + 20, 6 + 6) - and no scroll, because a click goes to the screen.
     assert answer["vy"] == 53, answer
     assert answer["vx"] == 56, answer
-    # The same element on the page: 40 px further down.
-    assert answer["y"] == 87, answer
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

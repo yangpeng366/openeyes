@@ -386,6 +386,19 @@ pwsh -NoProfile -File examples\quality-gate.ps1
 | `python examples/mcp-stdio-probe.py` | the MCP server starts and exposes the 24-tool contract |
 | `python -m pytest tests/ -q` | the behaviour holds |
 
+Add `-Bench` and the capability bench runs in the same command: one visible Edge,
+the browser task suite through every route, and the gate turns red when a
+capability the suite says must hold does not hold.
+
+```powershell
+pwsh -NoProfile -File examples\quality-gate.ps1 -Bench
+```
+
+The bench is opt-in because it drives a real window (a headless browser does
+not behave like the desktop). A bench verdict of SKIP is not a pass: a bench
+that could not run has proved nothing, and the gate prints the receipt - every
+row, every violation - so a red run names the task that broke.
+
 ## Repository layout
 
 ```

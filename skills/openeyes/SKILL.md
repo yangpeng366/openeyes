@@ -279,10 +279,11 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    hit-tested before it is sent: if something covers the point, the element
    itself is clicked and the receipt says so (`method: "dom"`, plus
    `covered_by` and `note`), so a caller can tell a click through the
-   pointer from one made on the element. The click goes to where the
-   element is on the **screen**: CDP reports elements in document
-   coordinates (scroll included), so a reported centre is a place on the
-   page, and on a scrolled page the two differ by the scroll. Pluggable
+   pointer from one made on the element. Both browser backends report
+   **viewport** coordinates - where the element is on the screen - so a
+   scan means the same thing whichever protocol drives it; the click path
+   still reads the element's own live screen point, so a page that scrolled
+   between the scan and the click does not mis-click. Pluggable
    in-page JS probe filters zero-area and
    ``display:none``; viewport-relative centers work directly via
    ``Input.dispatchMouseEvent`` / ``Input.insertText``. Falls back to

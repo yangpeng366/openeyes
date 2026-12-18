@@ -7,34 +7,20 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **The demo closes what it opened, and the replay comes back verified.** The
-  learning phase opens the Notepad menu and the replay then clicks the same
-  anchor - on an *open* menu that click closes it, so the learned expectation
-  could never be observed and the step came back failed. The menu is a toggle
-  (measured: one click opens it, the next closes it, Esc closes it too), so
-  `examples/record_demo_expect.py` now closes it again - verified against the
-  names the learning itself revealed - before replaying. Real run on Windows 11
-  Notepad: `0: verified / 1: unverified / 0 failed`, exit 0. The deeper gap is
-  recorded in `docs/RECORD_DESIGN.md`: the replayer checks that the expectation
-  does not hold before the action, but it does not ensure the action's
-  *precondition* holds - for a toggle those are not the same thing.
-- **The downstream artefacts carry the learned expectation.** A trajectory that
-  knows what should change had no way to say so downstream: `to_codex_skill` and
-  `to_natural_language` dropped `meta.expect` entirely, so a text LLM reading
-  the skill could not tell what "worked" was supposed to look like. All four
-  exports now carry it, each the way its own format allows: a new `Expect`
-  column in the Codex skill table, an `Expect:` line under each step in the
-  natural-language view, the `thought` text in OpenCUA AgentNet (upstream keeps
-  the forecast of the next state inside the CoT, so no new field is invented),
-  and the free-text `result.summary` in the ai-action-trace receipt - the v0.5.0
-  schema is closed (`additionalProperties: false`) and has no slot for it, and
-  `status` stays "pending" because a recording has no outcome yet. The wording
-  comes from the replayer's own normaliser, so it states exactly what a replay
-  would check. Tests: `test_the_codex_skill_table_carries_the_expectation`,
-  `test_the_natural_language_view_carries_the_expectation`,
-  `test_the_opencua_thought_carries_the_expectation`,
-  `test_the_receipt_summary_carries_the_expectation`,
-  `test_the_receipt_keeps_the_closed_v050_shape`.
+- **The capability bench runs as part of the local one command.** `examples/quality-gate.ps1`
+  ran lint, encoding, the MCP contract and the tests - the four steps CI runs -
+  but the bench sat outside it, so the one check that can actually go red (a
+  capability the suite says must hold and does not) was the check nobody ran by
+  default. `-Bench` adds it: one visible Edge, the browser task suite through every
+  route, and the gate turns red on a FAIL. SKIP is not a pass either - a bench that
+  could not run has proved nothing, and a gate that reports "green" without having
+  run is the failure mode this gate exists to prevent. The bench is opt-in because it
+  drives a real window (a headless browser does not behave like the desktop), and the
+  gate prints the receipt - every row, every violation - so a red run names the task
+  that broke. Measured: the full gate plus the bench in one command, bench verdict
+  PASS - the verbs route 7 pass / 1 skip (the fixed menu has no read verb), the code
+  route 8 pass, the control route failing all 8 as it must - with no expectation
+  violation and no error in the receipt.
 - **The Recorder can learn its own expectation.** A recording carried no proof, so a replay could
   only come back `unverified` - nothing in the trajectory said what the action was supposed to
   change. `openeyes.record.expectation` learns it: the element names before and after the
@@ -87,6 +73,17 @@ versioning: [Semantic Versioning](https://semver.org/).
   reported with its cause. Rationale and measurements: `docs/browser-exec.md`.
 
 ### Fixed
+- **The two browser backends now report the same coordinates.** The CDP backend
+  reported every element in *document* coordinates - the page origin, scroll
+  included - while the BiDi backend reported *viewport* coordinates, so on a
+  scrolled page the same element came back with two different centres and a
+  caller that switched protocols saw two different pages. The skill had always
+  described the browser elements as viewport-relative, and the acceptance
+  probe had to subtract the scroll by hand to hit-test the reported centre -
+  both say the same thing: viewport is what was meant. CDP reports viewport
+  coordinates now, the probe hit-tests the reported point directly, and the
+  click path still reads the element's own live screen point, so a page that
+  scrolled between the scan and the click does not mis-click.
 - **A click on a scrolled page now goes to the control, not to whatever is that many
   pixels further down.** The DOM probe reports an element where it is on the *page* -
   document coordinates, which include the scroll - while a click has to be sent to

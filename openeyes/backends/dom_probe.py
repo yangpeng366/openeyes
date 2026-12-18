@@ -6,10 +6,13 @@ page model. The probe therefore lives here once, with a coordinate space
 placeholder each backend fills in.
 
 Coordinate spaces:
-    ``viewport``  - CSS pixels relative to the visible viewport. This is what
-                    WebDriver BiDi ``input.performActions`` expects.
-    ``document``  - CSS pixels relative to the page origin, including scroll.
-                    This is what the CDP backend has always reported.
+    ``viewport``  - CSS pixels relative to the visible viewport: where the
+                    element is **on the screen**. Both browser backends
+                    report this, so a caller that switches protocols sees the
+                    same numbers - and those are the numbers a click needs.
+    ``document``  - CSS pixels relative to the page origin, including scroll:
+                    where the element is on the *page*. The probe can
+                    produce it; no backend reports it today.
 
 Open shadow roots
 -----------------
@@ -159,7 +162,6 @@ FIND_BY_SELECTOR_JS = """(function() {
     return tag + id + cls;
   }
   function openeyesFind(sel, wantX, wantY) {
-    var TOP_SCROLL_X = window.scrollX, TOP_SCROLL_Y = window.scrollY;
     function collect(root, doc, win, offX, offY, found) {
       var nodes = [];
       try { nodes = root.querySelectorAll(sel); } catch (e) { return; }
@@ -168,8 +170,6 @@ FIND_BY_SELECTOR_JS = """(function() {
         var r = el.getBoundingClientRect();
         found.push({
           el: el, doc: doc, win: win,
-          x: r.left + offX + TOP_SCROLL_X,
-          y: r.top + offY + TOP_SCROLL_Y,
           vx: offX + r.left + r.width / 2,
           vy: offY + r.top + r.height / 2,
           w: r.width, h: r.height,
@@ -196,11 +196,12 @@ FIND_BY_SELECTOR_JS = """(function() {
     collect(document, document, window, 0, 0, found);
     if (!found.length) return null;
     // One selector can match several elements; the one the caller means is
-    // the one it reported, so take the match nearest that centre.
+    // the one it reported, so take the match nearest that centre. Both are
+    // in viewport coordinates - where the element is on the screen.
     var best = found[0], bestDist = Infinity;
     for (var i = 0; i < found.length; i++) {
       var c = found[i];
-      var d = Math.abs(c.x + c.w / 2 - wantX) + Math.abs(c.y + c.h / 2 - wantY);
+      var d = Math.abs(c.vx - wantX) + Math.abs(c.vy - wantY);
       if (d < bestDist) { bestDist = d; best = c; }
     }
     return best;

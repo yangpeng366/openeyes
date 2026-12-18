@@ -237,6 +237,23 @@ Runner rules:
   name, then clicks one by one. The code route is one `browser exec --code ... --go`.
 * The control route is `browser exec --code "void 0" --go --json`.
 
+### 5.4 The bench inside the local quality gate
+
+```powershell
+pwsh -NoProfile -File examples\quality-gate.ps1 -Bench
+```
+
+`examples/quality-gate.ps1 -Bench` runs the bench as one more step of the
+local gate, after lint, encoding, the MCP contract and the tests. The bench's
+exit code decides the gate: PASS is green, FAIL and SKIP are both red, because a
+bench that could not run has proved nothing. The gate prints the receipt - every
+row, every violation - and the receipt path.
+
+Switch: `-Bench` (off by default - the bench drives a real window, so it needs a
+desktop), `-BenchOut DIR` (where the receipt goes; a fresh directory each run -
+the bench refuses to overwrite existing evidence), `-BenchSuites core,extra`,
+`-BenchPort 9333`.
+
 ### 5.3 Receipt shape
 
 ```json

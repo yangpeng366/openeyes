@@ -173,6 +173,56 @@ browser task bench - FAIL
 exit 2. The same run with the walk in place is green, so the gate tells the
 two apart.
 
+## The bench inside the local one command (2026-12-17)
+
+`examples/quality-gate.ps1` ran lint, encoding, the MCP contract and the tests -
+the four steps CI runs - but the bench sat outside it. The one check that can
+go red (a capability the suite says must hold and does not) was the check
+nobody ran by default, and a gate that reports green without having run the
+bench is exactly the failure mode this gate exists to prevent.
+
+`-Bench` adds it to the same command:
+
+```powershell
+pwsh -NoProfile -File examples\quality-gate.ps1 -Bench -BenchOut D:\openeyes-bench-20261217-a
+```
+
+One command, one verdict. Measured on this machine (repeat 1, no warmup, the
+`core,extra` suites):
+
+| step | result |
+| --- | --- |
+| lint (ruff) | ok |
+| encoding sweep | ok - 404 files, no BOM |
+| MCP stdio contract | ok - 24 tools |
+| tests (pytest) | 1493 passed, 8 skipped |
+| bench (browser task) | PASS |
+
+Bench rows (repeat 1, so no p50/p90 and no success rate - the numbers of the
+5-repetition run above stay the ones to argue with):
+
+| strategy | tasks | pass | fail | skip | calls | stdout bytes | elapsed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verbs | 8 | 7 | 0 | 1 | 36 | 55 752 | 23.53 s |
+| code | 8 | 8 | 0 | 0 | 8 | 5 571 | 4.67 s |
+| control | 8 | 0 | 8 | 0 | 8 | 2 217 | 4.24 s |
+
+`bench_verdict = PASS`, `expectation_violations = []`, `errors = []`,
+`control_all_failed = true`, `pre_state_ok = true`. The one SKIP is the honest
+one: the fixed menu has no verb that reads page text, so `read-rows` cannot be
+expressed through it - the code route reads it in one call.
+
+The gate prints the receipt after the run: every row with its verdict, every
+expectation violation, and the path of the receipt file. A red bench names the
+task, the strategy and the verdict it got, so the failure is readable without
+opening the JSON.
+
+Cleanup after the run: no `msedge.exe` carried the bench profile, port 9333 was
+free again, and the user's own Edge (port 9222, the articleeditor profile) was
+untouched. The bench's own Edge profile stays under
+`%TEMP%\openeyes-bench\edge-profile-9333` (150 MB) - the bench reuses it between
+runs, so the OS temp cleaner owns it.
+
 ## A cleanup defect found by re-running (2026-11-28, kept as history)
 
 The first `--warmup 1` attempt crashed with `ConnectionResetError` while opening

@@ -387,8 +387,13 @@ def launch_edge(*, port: int = CDP_DEFAULT_PORT, url=None, profile_dir=None, see
         raise CDPError(last_msg)
     raise CDPError(last_msg)
 #: The DOM probe lives in :mod:`openeyes.backends.dom_probe` so the CDP and
-#: BiDi backends agree on what an interactive element is.
-_DOM_JS = dom_js("document")
+#: BiDi backends agree on what an interactive element is. Both report
+#: viewport coordinates - where the element is on the screen - so a caller
+#: that switches protocols sees the same numbers, and those are the numbers
+#: a pointer action needs. (The CDP backend used to report document
+#: coordinates, scroll included; the page position and the screen position
+#: are as far apart as the scroll, and the two backends disagreed.)
+_DOM_JS = dom_js("viewport")
 
 
 def _make_element(raw: dict) -> Element:

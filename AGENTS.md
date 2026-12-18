@@ -121,6 +121,7 @@ MCP 侧同名工具 `browser_exec`，`dry_run=true` 优先于 `go`。
 ```powershell
 pwsh -NoProfile -File examples\quality-gate.ps1            # 全量：ruff + bom-sweep + MCP 契约 + pytest（1336 passed / 8 skipped）
 pwsh -NoProfile -File examples\quality-gate.ps1 -SkipTests  # 只跑快的三项（不跑 pytest）
+pwsh -NoProfile -File examples\quality-gate.ps1 -Bench      # 再加跑浏览器能力 bench（真机可见 Edge；SKIP 不算过）
 python -m ruff check .
 python examples\bom-sweep.py
 python examples\mcp-stdio-probe.py

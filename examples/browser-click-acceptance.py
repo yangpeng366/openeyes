@@ -252,9 +252,10 @@ def _require_hittable(
 def _hit_test(port: int, *, url_contains: str, center: dict, selector: str) -> dict:
     """Ask the page what sits at the reported centre (read-only CDP evaluate).
 
-    ``browser_click`` reports document coordinates (the CDP DOM probe adds
-    ``scrollX``/``scrollY``), while ``elementFromPoint`` takes viewport ones, so
-    the scroll offset is subtracted here - no origin is estimated.
+    ``browser_click`` reports viewport coordinates - where the element is on
+    the screen - which is what ``elementFromPoint`` takes, so the point goes
+    straight in. (The CDP DOM probe used to report document coordinates, and
+    this probe had to subtract the scroll to compensate.)
     """
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
@@ -263,8 +264,7 @@ def _hit_test(port: int, *, url_contains: str, center: dict, selector: str) -> d
     js = (
         "(function(){"
         f"var cx={int(center['x'])}, cy={int(center['y'])};"
-        "var sx=window.scrollX||0, sy=window.scrollY||0;"
-        "var el=document.elementFromPoint(cx-sx, cy-sy);"
+        "var el=document.elementFromPoint(cx, cy);"
         f"var want=document.querySelector({json.dumps(selector)});"
         "return {hit: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') : null,"
         f" wanted: {json.dumps(selector)},"
