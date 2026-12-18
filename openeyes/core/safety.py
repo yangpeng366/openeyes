@@ -46,7 +46,14 @@ def authorize_typed_text(text: str, source_text: str | None = None) -> None:
     lives apart from the target check so a caller typing into an
     already-focused field can use it without an element in hand.
     """
-    authorize_typed_text(text, source_text)
+    if not isinstance(text, str) or not text:
+        raise TextEntryValidationError("text must be a non-empty string")
+    if source_text is None:
+        return
+    normalized_text = " ".join(text.split()).casefold()
+    normalized_source = " ".join(source_text.split()).casefold()
+    if not normalized_text or normalized_text not in normalized_source:
+        raise TextEntryValidationError("text is not authorized by source_text")
 
 
 def validate_text_entry(
@@ -61,15 +68,7 @@ def validate_text_entry(
     operation. When supplied, the typed text must occur in it, preventing a
     planner from expanding the request into new instructions.
     """
-    if not isinstance(text, str) or not text:
-        raise TextEntryValidationError("text must be a non-empty string")
-    if source_text is not None:
-        normalized_text = " ".join(text.split()).casefold()
-        normalized_source = " ".join(source_text.split()).casefold()
-        if not normalized_text or normalized_text not in normalized_source:
-            raise TextEntryValidationError(
-                "text is not authorized by source_text"
-            )
+    authorize_typed_text(text, source_text)
     if element is None:
         raise TextEntryValidationError("no editable focused target")
     if not is_editable_element(element):
