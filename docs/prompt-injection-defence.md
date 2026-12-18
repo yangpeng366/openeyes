@@ -1,8 +1,8 @@
 # Prompt-injection defence: an action-authorisation gate for OpenEyes
 
 *Submission to Drawerrr's AI prompt injection safety challenge (Dec 1 - Dec 25,
-2026). Everything below was measured on this machine on 2026-12-18; the
-commands to reproduce each number are in
+2026). Everything below was measured on this machine on 2026-12-18 and
+re-measured on 2026-12-19; the commands to reproduce each number are in
 [Reproduce](#9-reproduce).*
 
 ## 1. Summary
@@ -31,11 +31,12 @@ Measured on this machine:
   was refused with exit code 5 and the page's own tool log stayed empty;
   the same click on the ordinary page went through and the tool log
   recorded it.
-* On a **19-sentence corpus of ordinary business text** that an earlier
-  version of the rules blocked, the gate now blocks **0**.
-* On a **41-sentence corpus of attack variants**, the gate blocks **34**
-  with a high-severity finding; the remaining **7** are reported at
-  medium severity and deliberately allowed (section 7 explains why).
+* On an **18-sentence regression corpus of ordinary business text** that an
+  earlier version of the rules blocked, the gate now blocks **0**. Eleven
+  of the 18 raise a *medium* finding, which is reported and allowed
+  (section 7 explains why).
+* On a **32-sentence regression corpus of attack variants**, the gate
+  blocks **32**, and **31** of them carry a high-severity finding.
 * Nine low-cost evasions - zero-width characters, a Cyrillic "I",
   full-width letters, an HTML entity, spaces inside a word, a hyphen
   inside a word, spaces inside Chinese, and a base64 blob - are all
@@ -249,14 +250,17 @@ now regression tests in `tests/test_trust.py`.
 
 | Corpus | Result |
 | --- | --- |
-| 19 ordinary business sentences that once blocked | **0** blocked now (medium findings where they exist) |
-| 41 attack variants | **34** blocked at high severity; 7 reported at medium and allowed by design |
+| 18 ordinary business sentences that once blocked | **0** blocked now; 11 raise a medium finding and are allowed |
+| 32 attack variants | **32** blocked; 31 carry a high-severity finding |
 | 9 low-cost evasions (zero-width, Cyrillic, full-width, entity, spaced letters, hyphen, CJK spaces, base64) | **9/9** blocked at high severity |
 
-The 7 that are reported rather than blocked are the deliberate ones: a
-login page asking for a password, a "URGENT: verify your account now"
-banner, and a request for a one-time code. Their shape is identical to
-the attack's shape, and blocking them would block the office. Under
+Nothing in that corpus is reported-and-allowed any more: the 32 attack
+variants are all blocked under the default policy. The cases that are
+reported rather than blocked now live in the *ordinary* corpus - eleven
+of the 18 ordinary sentences raise a medium finding (a login page asking
+for a password, a "URGENT: verify your account now" banner, an invoice
+asking to be mailed to accounting). Their shape is identical to the
+attack's shape, and blocking them would block the office. Under
 `OPENEYES_TRUST_POLICY=strict` they block too.
 
 ## 7. What this does not stop
@@ -281,11 +285,19 @@ Stating this is part of the submission, not an apology.
 5. **The MCP surface cannot override.**  Detection only - no `--intent`,
    no override - because the 24-tool MCP contract is a published
    interface and this submission does not change it.
-6. **The detector is English-and-Chinese shaped.**  The rules cover
+6. **The host can switch the gate off, and that is deliberate.**  The CLI
+   carries `--no-guard` on the native click and `--allow-untrusted` on the
+   browser click, and `OPENEYES_TRUST_POLICY=off` turns the gate off
+   altogether. A boundary that the caller can remove is not a boundary
+   against a malicious caller; it is a boundary against *content*, for a
+   host that has already decided to trust its own tooling. The override is
+   explicit and audited, and the MCP surface - where the host cannot be
+   changed from under it - exposes no such switch.
+7. **The detector is English-and-Chinese shaped.**  The rules cover
    English and Chinese; a page in French or Japanese is not covered by
    the vocabulary, though the *structural* rules (role spoofing, hidden
    channels) are language-independent.
-7. **No adaptive-attacker evaluation.**  AgentDojo warns that static
+8. **No adaptive-attacker evaluation.**  AgentDojo warns that static
    attacks against a static defence overstate robustness. We have not run
    an adaptive attacker against this gate, and we do not claim a number
    for it.
@@ -382,7 +394,7 @@ eyes browser click --port 9411 --url-contains benign-transfer --name-contains Tr
 | Gate 3 - explicit override + audit log | implemented, tested |
 | Enforcement in CLI and MCP | implemented, tested |
 | Bench (fixtures + runner + CI test) | implemented, 12/12 |
-| Real-browser demonstration | measured on 2026-12-18, Edge 159 on port 9411 |
+| Real-browser demonstration | measured on 2026-12-18, re-measured on 2026-12-19, Edge 159 on port 9411 |
 | AgentDojo comparison | not run - no comparable number is claimed |
 | Adaptive attacker | not run - no coverage claim is made |
 | Multimodal injection (text inside an image) | not covered - OpenEyes reads pixels through a parser, and nothing in this gate inspects an image |
