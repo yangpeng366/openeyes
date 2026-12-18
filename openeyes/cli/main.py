@@ -1614,6 +1614,14 @@ def _resolve_browser_target(conn, port: int, protocol: str,
     browser_backend = _backend(protocol)
     from openeyes.core.hints import assign_hints, find_by_hint
     from openeyes.core.selector import find_elements
+    if not (hint or idx is not None or name_contains or control_type):
+        # A call that names no target is a malformed call, and it used to
+        # fall back to the first element the scan returned - so a malformed
+        # call still clicked something. The native click refuses the same
+        # way, and the MCP surface has no such fallback either.
+        raise click.UsageError(
+            "need --hint/--idx/--name-contains/--control-type "
+            "to say which element to click")
     if conn is None:
         conn = browser_backend.connect(
             port=port, url_contains=url_contains,
