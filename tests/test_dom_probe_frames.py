@@ -205,6 +205,16 @@ def test_the_viewport_space_leaves_the_page_scroll_out(tmp_path):
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_two_spaces_differ_by_exactly_the_page_scroll(tmp_path):
+    """The gap between the two spaces is the scroll - 40 px here."""
+    document = _run(_probe_script("document"), tmp_path)
+    viewport = _run(_probe_script("viewport"), tmp_path)
+    scroll = 40  # SHIM's window.scrollY
+    assert document[1]["center"]["y"] - viewport[1]["center"]["y"] == scroll
+    assert document[1]["center"]["x"] == viewport[1]["center"]["x"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_the_finder_reports_where_the_element_is_on_the_screen(tmp_path):
     """The click point is a screen point: the page's scroll is not in it."""
     script = (

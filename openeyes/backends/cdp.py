@@ -526,9 +526,9 @@ def click_center(conn, element: Element) -> dict:
                 "covered_by": probe.get("covered_by", ""),
                 "reason": probe.get("reason", "")}
     # The click goes to the point where the element is on the screen. The
-    # reported centre is where it is on the page, and the two differ by the
-    # scroll: a click sent to the page coordinate lands on whatever is
-    # that many pixels further down.
+    # scan reports viewport coordinates now; the hit test re-reads the
+    # element's live centre, so a page that scrolled between the scan and
+    # the click still lands on the control.
     px = probe.get("vx", cx)
     py = probe.get("vy", cy)
     common = {"x": float(px), "y": float(py), "button": "left", "clickCount": 1, "buttons": 1}
@@ -572,9 +572,8 @@ _HIT_TEST_JS = """(function(sel, wantX, wantY) {
   var r = el.getBoundingClientRect();
   var top = null;
   try { top = hit.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } catch (e) { top = null; }
-  // The point to click: the element's centre where it is on the screen.
-  // The reported centre is a place on the page, and on a scrolled page the
-  // two are as far apart as the scroll.
+  // The point to click: the element's centre where it is on the screen,
+  // read live - the same viewport space the scan reports.
   var vx = hit.vx, vy = hit.vy;
   if (!top) return {found: true, covered: true, covered_by: "(nothing)", reason: "nothing is at the element's centre", vx: vx, vy: vy};
   if (top === el || (el.contains && el.contains(top))) {

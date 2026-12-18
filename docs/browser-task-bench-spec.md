@@ -305,7 +305,7 @@ Core suite (lead-assigned, 5 tasks):
 | `checklist-20` | `checklist.html` | 20 checkboxes; the verbs route needs 1 scan + 20 clicks, the code route 1 call |
 | `form-submit` | `form.html` | 3 inputs + submit; both routes can do it, the costs differ |
 | `read-rows` | `table.html` | 50 rows of text; the fixed menu has **no page-text read verb**, so the verbs route is SKIP with a reason |
-| `scrolled-click` | `scrolled.html` | the page scrolls itself by 400 px: the scan reports the control in *document* coordinates while a click has to go to the *viewport* point, so a click sent to the reported centre lands on the spacer. Both routes must PASS. |
+| `scrolled-click` | `scrolled.html` | the page scrolls itself by 400 px: both backends report the control's viewport centre (its on-screen point, 400 px higher than its document position), and the click goes to the element's live screen point. A click sent to the page position lands on the spacer. Both routes must PASS. |
 | `overlay-link` | `overlay.html` | a transparent overlay covers the link: a coordinate click would land on the scrim, so the click path hit-tests the point and clicks the element itself when it is covered. Both routes must PASS. |
 
 Extra suite (lead-assigned, 3 tasks): shadow DOM, virtual list (only visible rows

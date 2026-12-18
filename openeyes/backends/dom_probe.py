@@ -26,10 +26,11 @@ Same-origin frames
 ------------------
 The probe also walks into every **same-origin** child document, so a control
 in a frame is an element like any other. The box it reports is the box on the
-*page*: the control's place inside its own document plus the frame's place
-in the parent, so a click at that point lands on the control. A cross-origin
-frame answers null for ``contentDocument`` and stays out of sight, which is
-what a cross-origin frame means - the page cannot read it either.
+*screen* (viewport coordinates): the control's place inside its own document
+plus the frame's place in the parent, so a click at that point lands on the
+control. A cross-origin frame answers null for ``contentDocument`` and stays
+out of sight, which is what a cross-origin frame means - the page cannot
+read it either.
 """
 from __future__ import annotations
 
@@ -144,12 +145,10 @@ DOM_JS_TEMPLATE = """(function() {
 #: click probe share it, so both answer "the same element": a hit test is
 #: only meaningful against the element the caller means.
 #:
-#: Two places are reported, because a page has two. ``x``/``y`` are the
-#: element's top-left in *document* coordinates - the page origin, scroll
-#: included - which is how the CDP backend reports every element.
-#: ``vx``/``vy`` are its centre in *viewport* coordinates - where it is on
-#: the screen - which is where a click has to be sent: on a scrolled page
-#: the two are as far apart as the scroll.
+#: The centre it reports - ``vx``/``vy`` - is in *viewport* coordinates:
+#: where the element is on the screen, which is where a click is sent.
+#: Both backends report this one space, so the same element comes back
+#: with the same numbers whichever protocol drives the page.
 FIND_BY_SELECTOR_JS = """(function() {
   function openeyesLabel(el) {
   if (!el) return "";

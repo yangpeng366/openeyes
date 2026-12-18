@@ -17,11 +17,11 @@
   randomness, no timers. The page scrolls itself once, at parse time, so
   the control sits 400 px below the fold and stays visible.
 
-  The page is about two coordinate spaces. The scan reports a control where
-  it is on the *page* - document coordinates, which include the scroll - and
-  the click has to be sent to where the control is on the *screen* -
-  viewport coordinates, which are 400 px higher. A click sent to the
-  reported centre lands on the spacer instead of on the button.
+  The page is about the coordinate space a scan reports. The scan reports a
+  control where it is on the *screen* - viewport coordinates, which are
+  400 px higher than its document position because the page is scrolled.
+  A click sent to the page position lands on the spacer instead of on the
+  button.
 
   State starts "not yet done": the button carries no data-clicked marker
   until it is clicked.
@@ -29,9 +29,9 @@
 <body>
 <h1>scrolled click</h1>
 <p>The page scrolled itself by 400 px before anything else happened, so the
-   button is below the fold and visible. The scan reports it in document
-   coordinates; a click has to go to the viewport point, which is 400 px
-   higher. Getting the two apart is the whole point of this page.</p>
+   button is below the fold and visible. The scan reports its viewport
+   centre; a click goes to the element's live screen point. A click sent to
+   the page position would land 400 px lower.</p>
 <div id="spacer"></div>
 <button type="button" id="scrolled-target" aria-label="scrolled-target">scrolled-target</button>
 <p>Clicked marker: <span id="clicked-flag">(unset)</span></p>

@@ -130,10 +130,10 @@ def load_tasks() -> list[Task]:
             must_pass=("code", "verbs"),
             note=(
                 "the page scrolls itself by 400 px, so the control is below the "
-                "fold and visible: the scan reports it in document coordinates "
-                "(which include the scroll) while a click has to be sent to the "
-                "viewport point, which is 400 px higher. A click sent to the "
-                "reported centre lands on the spacer and the marker stays unset."
+                "fold and visible: the scan reports its viewport centre, and a "
+                "click goes to the element's live screen point. A click sent to "
+                "the page position (400 px lower) lands on the spacer and the "
+                "marker stays unset."
             ),
         ),
         Task(
