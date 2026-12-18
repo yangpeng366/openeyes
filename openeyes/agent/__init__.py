@@ -14,6 +14,23 @@ None of them decides anything for the human.
 """
 
 from openeyes.agent.attention import AttentionBudget
+from openeyes.agent.change import (
+    ACCEPTED,
+    BELOW_MAGNITUDE,
+    BUDGET_REFUSED,
+    DEDUPLICATED,
+    DOMAIN_ACTION,
+    DOMAIN_ELEMENT,
+    DOMAIN_PIXEL,
+    DOMAIN_TEXT,
+    KNOWN_DOMAINS,
+    OUT_OF_ORDER,
+    ChangeEvent,
+    ChangePolicy,
+    ChangeSummary,
+    FlushDecision,
+    PendingChanges,
+)
 from openeyes.agent.errors import (
     BACKGROUND_UNAVAILABLE,
     BUDGET_EXCEEDED,
@@ -32,6 +49,12 @@ from openeyes.agent.isolation import (
 )
 from openeyes.agent.lease import InteractionLease, LeaseTimeout
 from openeyes.agent.ledger import ActionLedger, LedgerEntry, record_action
+from openeyes.agent.observe import (
+    InstructionRevision,
+    ObservationCycle,
+    ObservationFrame,
+    ObservationSession,
+)
 from openeyes.agent.overlay import CursorOverlay, render_cursor
 from openeyes.agent.presence import AgentPresence
 from openeyes.agent.profile import (
@@ -45,19 +68,33 @@ from openeyes.agent.profile import (
 from openeyes.agent.scheduler import Conflict, Scheduler
 
 __all__ = [
+    "ACCEPTED",
     "ALL_LEVELS",
     "ActionLedger",
     "AgentPresence",
     "AgentProfile",
     "AttentionBudget",
     "BACKGROUND_UNAVAILABLE",
+    "BELOW_MAGNITUDE",
     "BUDGET_EXCEEDED",
+    "BUDGET_REFUSED",
+    "ChangeEvent",
+    "ChangePolicy",
+    "ChangeSummary",
     "Conflict",
     "CursorOverlay",
+    "DEDUPLICATED",
+    "DOMAIN_ACTION",
+    "DOMAIN_ELEMENT",
+    "DOMAIN_PIXEL",
+    "DOMAIN_TEXT",
+    "FlushDecision",
     "FocusBudget",
+    "InstructionRevision",
     "InteractionLease",
     "IsolationConfig",
     "IsolationVerdict",
+    "KNOWN_DOMAINS",
     "LEASE_TIMEOUT",
     "LEVEL_NONE",
     "LEVEL_SESSION",
@@ -68,10 +105,16 @@ __all__ = [
     "MODE_OBSERVE",
     "MODE_SHADOW",
     "NO_SEMANTIC_PATH",
+    "OUT_OF_ORDER",
+    "ObservationCycle",
+    "ObservationFrame",
+    "ObservationSession",
+    "PendingChanges",
     "Scheduler",
     "TARGET_CONFLICT",
     "color_for",
     "evaluate_isolation",
     "record_action",
     "render_cursor",
+
 ]

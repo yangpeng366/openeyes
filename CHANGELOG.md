@@ -7,6 +7,59 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **What changed, kept in bounded form, and a deadline on the guidance.**
+  `ObservationSession` holds the newest frame and throws the previous one away,
+  which is the right answer for "act on the screen as it is now" and the wrong
+  answer for "what changed while the model was busy": a change that appeared and
+  disappeared between two cycles leaves nothing behind, and a burst collapses
+  into one frame with no account of itself. The new `openeyes.agent.change`
+  is the companion: a caller reports what it saw changing - element, text,
+  pixel region, its own action - and the module keeps a bounded, merged
+  summary, says when the summary is worth a model call, and refuses to grow:
+  `max_events`, `max_summary_chars`, a per-minute budget and a dedup window.
+  A flush happens when the screen has been quiet for `quiet_ms`, or at the
+  `max_wait_ms` latency floor however busy it is, or immediately when the budget
+  refused something - a refusal is a fact about the screen and is reported,
+  not hidden. `summary_through(sequence)` answers "what changed as of the
+  observation I am about to act on", so a change reported while the consumer was
+  reading cannot leak into the answer it is about to act on. The module is inert
+  in the same way the rest of the agent layer is inert: no capture, no diff
+  engine, no model call, no pointer, no file. `InstructionRevision` also grew
+  an optional deadline: past it, the guidance degrades to *no instruction* and
+  the count is visible, rather than an instruction that is quietly wrong.
+  Tests: `tests/test_change.py` (20 cases) and three new cases in
+  `tests/test_observe.py`. Local measurement of the accumulator alone
+  (`examples/bench_changes.py`, 20k events): 140,877 events/s merged and
+  summarised, 323,053 flush decisions/s - and, as the bench says in its own
+  scope string, that excludes capture, diffing, transport and model.
+- **The demo closes what it opened, and the replay comes back verified.** The
+  learning phase opens the Notepad menu and the replay then clicks the same
+  anchor - on an *open* menu that click closes it, so the learned expectation
+  could never be observed and the step came back failed. The menu is a toggle
+  (measured: one click opens it, the next closes it, Esc closes it too), so
+  `examples/record_demo_expect.py` now closes it again - verified against the
+  names the learning itself revealed - before replaying. Real run on Windows 11
+  Notepad: `0: verified / 1: unverified / 0 failed`, exit 0. The deeper gap is
+  recorded in `docs/RECORD_DESIGN.md`: the replayer checks that the expectation
+  does not hold before the action, but it does not ensure the action's
+  *precondition* holds - for a toggle those are not the same thing.
+- **The downstream artefacts carry the learned expectation.** A trajectory that
+  knows what should change had no way to say so downstream: `to_codex_skill` and
+  `to_natural_language` dropped `meta.expect` entirely, so a text LLM reading
+  the skill could not tell what "worked" was supposed to look like. All four
+  exports now carry it, each the way its own format allows: a new `Expect`
+  column in the Codex skill table, an `Expect:` line under each step in the
+  natural-language view, the `thought` text in OpenCUA AgentNet (upstream keeps
+  the forecast of the next state inside the CoT, so no new field is invented),
+  and the free-text `result.summary` in the ai-action-trace receipt - the v0.5.0
+  schema is closed (`additionalProperties: false`) and has no slot for it, and
+  `status` stays "pending" because a recording has no outcome yet. The wording
+  comes from the replayer's own normaliser, so it states exactly what a replay
+  would check. Tests: `test_the_codex_skill_table_carries_the_expectation`,
+  `test_the_natural_language_view_carries_the_expectation`,
+  `test_the_opencua_thought_carries_the_expectation`,
+  `test_the_receipt_summary_carries_the_expectation`,
+  `test_the_receipt_keeps_the_closed_v050_shape`.
 - **The capability bench runs as part of the local one command.** `examples/quality-gate.ps1`
   ran lint, encoding, the MCP contract and the tests - the four steps CI runs -
   but the bench sat outside it, so the one check that can actually go red (a
