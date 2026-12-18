@@ -100,6 +100,7 @@ class ObservationSession:
         *,
         initial_instruction: str = "",
         max_frame_bytes: int = 8 * 1024 * 1024,
+        strict_frame_validation: bool = False,
         clock_ns=time.monotonic_ns,
     ) -> None:
         if not isinstance(initial_instruction, str):
@@ -108,33 +109,53 @@ class ObservationSession:
                 or isinstance(max_frame_bytes, bool)
                 or max_frame_bytes < 1):
             raise ValueError("max_frame_bytes must be positive")
+        if not isinstance(strict_frame_validation, bool):
+            raise TypeError("strict_frame_validation must be a bool")
         if not callable(clock_ns):
             raise TypeError("clock_ns must be callable")
         self._condition = threading.Condition()
         self._clock_ns = clock_ns
         self._max_frame_bytes = int(max_frame_bytes)
+        self._strict_frame_validation = strict_frame_validation
         self._latest: ObservationFrame | None = None
         self._last_sequence = 0
         self._last_capture_ns = 0
         self._last_consumed_sequence = 0
         self._dropped_frames = 0
+        self._rejected_frames = 0
+        self._rejection_counts: dict[str, int] = {}
         self._expired_instructions = 0
         self._stopped = False
         self._instruction = InstructionRevision(0, initial_instruction, clock_ns())
 
     def publish(self, frame: ObservationFrame) -> bool:
-        """Replace the buffered frame; return False after the session stops."""
+        """Replace the buffered frame.
+
+        A producer-facing validation failure does not terminate the capture
+        loop: by default the frame is rejected, counted and ``False`` is
+        returned. Set ``strict_frame_validation=True`` when a caller wants
+        validation failures to raise for contract tests or development.
+        """
         if not isinstance(frame, ObservationFrame):
             raise TypeError("frame must be an ObservationFrame")
-        if len(frame.payload) > self._max_frame_bytes:
-            raise ValueError("frame payload exceeds max_frame_bytes")
         with self._condition:
             if self._stopped:
                 return False
+            if len(frame.payload) > self._max_frame_bytes:
+                return self._reject_frame(
+                    "payload_too_large",
+                    "frame payload exceeds max_frame_bytes",
+                )
             if frame.sequence <= self._last_sequence:
-                raise ValueError("frame sequence must increase")
+                return self._reject_frame(
+                    "sequence_not_increasing",
+                    "frame sequence must increase",
+                )
             if frame.captured_monotonic_ns < self._last_capture_ns:
-                raise ValueError("frame capture timestamps must not go backwards")
+                return self._reject_frame(
+                    "capture_time_backwards",
+                    "frame capture timestamps must not go backwards",
+                )
             if (self._latest is not None
                     and self._latest.sequence > self._last_consumed_sequence):
                 self._dropped_frames += 1
@@ -143,6 +164,14 @@ class ObservationSession:
             self._last_capture_ns = frame.captured_monotonic_ns
             self._condition.notify_all()
             return True
+
+    def _reject_frame(self, reason: str, message: str) -> bool:
+        """Count a rejected producer frame and apply the strictness policy."""
+        self._rejected_frames += 1
+        self._rejection_counts[reason] = self._rejection_counts.get(reason, 0) + 1
+        if self._strict_frame_validation:
+            raise ValueError(message)
+        return False
 
     def update_instruction(
         self,
@@ -244,6 +273,23 @@ class ObservationSession:
         """Frames overwritten before a cycle consumed them."""
         with self._condition:
             return self._dropped_frames
+
+    @property
+    def rejected_frames(self) -> int:
+        """Frames refused by validation without replacing the latest frame."""
+        with self._condition:
+            return self._rejected_frames
+
+    @property
+    def rejection_counts(self) -> dict[str, int]:
+        """Validation refusal counts keyed by stable reason."""
+        with self._condition:
+            return dict(self._rejection_counts)
+
+    @property
+    def strict_frame_validation(self) -> bool:
+        """Whether producer validation failures are raised."""
+        return self._strict_frame_validation
 
     @property
     def expired_instructions(self) -> int:

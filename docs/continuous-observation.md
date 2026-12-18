@@ -11,6 +11,15 @@ source identity, coordinate-space name, origin and dimensions. The caller must
 keep those coordinates consistent with the declared space; downstream actions
 must use the exact frame that produced their target.
 
+`publish` returns `True` when a frame becomes the latest frame and `False` when
+the session is stopped or validation rejects it. By default, oversized payloads,
+non-increasing sequences and backwards capture timestamps are counted in
+`rejected_frames` / `rejection_counts` and do not replace the buffered frame.
+They do not raise into a capture producer. Set
+`strict_frame_validation=True` to raise `ValueError` for those validation
+failures during tests or development. A non-frame argument remains a programming
+error and raises `TypeError`.
+
 Task guidance is replaceable and revisioned. `next_cycle` atomically pins one
 frame and one guidance revision. An update made while a model call is in
 flight is visible to the next cycle, not retroactively applied to the current

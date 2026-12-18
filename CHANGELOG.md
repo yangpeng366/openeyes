@@ -6,6 +6,13 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `ObservationSession.publish` now rejects oversized or non-monotonic frames
+  with `False` and exposes rejection counts by reason, keeping the producer
+  alive and the last valid frame intact. Pass
+  `strict_frame_validation=True` to restore exceptions for these validation
+  failures.
+
 ### Added
 - **Which controls changed, said in words a reader can use.** The observation
   direction needed a diff, and the repo had none: `rg difflib|SequenceMatcher` over

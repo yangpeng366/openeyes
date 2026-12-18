@@ -127,21 +127,58 @@ def test_frame_metadata_must_define_a_coordinate_space_and_size():
         ObservationFrame(1, 1, "hwnd:42", "window", (0, 1.5), (10, 10), b"x")
 
 
-def test_publish_rejects_non_monotonic_frame_identity_and_time():
+def test_publish_rejects_non_monotonic_frames_without_replacing_latest():
     session = ObservationSession()
     session.publish(_frame(2, captured_ns=20))
 
-    with pytest.raises(ValueError, match="sequence"):
-        session.publish(_frame(2, captured_ns=21))
-    with pytest.raises(ValueError, match="timestamps"):
-        session.publish(_frame(3, captured_ns=19))
+    assert session.publish(_frame(2, captured_ns=21)) is False
+    assert session.publish(_frame(3, captured_ns=19)) is False
+    assert session.rejected_frames == 2
+    assert session.rejection_counts == {
+        "sequence_not_increasing": 1,
+        "capture_time_backwards": 1,
+    }
+    assert session.dropped_frames == 0
+
+    cycle = session.next_cycle()
+    assert cycle is not None
+    assert cycle.frame.sequence == 2
+    assert cycle.frame.captured_monotonic_ns == 20
 
 
 def test_frame_payload_has_a_configurable_memory_limit():
-    session = ObservationSession(max_frame_bytes=4)
+    session = ObservationSession(max_frame_bytes=8)
+    assert session.publish(_frame(1))
 
+    assert session.publish(_frame(2, payload=b"123456789")) is False
+    assert session.rejected_frames == 1
+    assert session.rejection_counts == {"payload_too_large": 1}
+    cycle = session.next_cycle()
+    assert cycle is not None
+    assert cycle.frame.sequence == 1
+
+
+def test_strict_frame_validation_raises_for_rejected_frames():
+    session = ObservationSession(
+        max_frame_bytes=8,
+        strict_frame_validation=True,
+    )
+    assert session.publish(_frame(1, captured_ns=20))
+
+    with pytest.raises(ValueError, match="sequence"):
+        session.publish(_frame(1, captured_ns=21))
+    with pytest.raises(ValueError, match="timestamps"):
+        session.publish(_frame(2, captured_ns=19))
     with pytest.raises(ValueError, match="max_frame_bytes"):
-        session.publish(_frame(1, payload=b"12345"))
+        session.publish(_frame(2, captured_ns=21, payload=b"123456789"))
+
+    assert session.rejected_frames == 3
+    assert session.rejection_counts == {
+        "sequence_not_increasing": 1,
+        "capture_time_backwards": 1,
+        "payload_too_large": 1,
+    }
+    assert session.buffered_frames == 1
 
 
 @pytest.mark.parametrize("timeout", [float("nan"), float("inf"), -float("inf"), -1])
