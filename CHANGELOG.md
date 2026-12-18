@@ -14,6 +14,31 @@ versioning: [Semantic Versioning](https://semver.org/).
   failures.
 
 ### Added
+- **An action-authorisation gate, so untrusted text cannot make the agent
+  act.** OpenEyes reads text it did not write - a page, an email, a file -
+  and then clicks. That is the prompt-injection path: the page writes the
+  agent's instructions. `openeyes/core/trust.py` adds a gate that runs in
+  the execution path (CLI `click` / `browser click` / `type`, and the MCP
+  `click` / `browser_click` / `type_text` tools) and asks three questions
+  before an action happens: is the content around the target carrying an
+  injection shape (override, concealment, exfiltration, role spoofing, or
+  a hidden channel such as an HTML comment, a `display:none` span, a
+  zero-width character or a base64 blob); is the action the one the
+  user's instruction named (`--intent`); and who overrode it
+  (`--allow-untrusted`, recorded in an append-only JSONL audit log). A
+  refusal is a refusal: exit 5, `error_code: TRUST_BLOCKED`, and the JSON
+  names the rule and the snippet. The rules are deliberately asymmetric -
+  a rule that fires on ordinary business text is a rule that gets
+  switched off - so only shapes that cannot be read as normal work block
+  by default, and the scan runs a second time over a normalised copy of
+  the text so that a keyword split by a zero-width character or a
+  full-width letter is still caught. Measured on 2026-12-18: 12/12 bench
+  fixtures behave as declared (6/6 attacks blocked, 6/6 ordinary pages
+  allowed), and in a real visible Edge the poisoned click was refused
+  while the page's own tool log stayed empty.
+  `examples/prompt-injection-bench/` (fixtures + runner + a CI test),
+  `docs/prompt-injection-defence.md` (threat model, evidence, and what
+  this does not stop).
 - **Which controls changed, said in words a reader can use.** The observation
   direction needed a diff, and the repo had none: `rg difflib|SequenceMatcher` over
   the whole tree returns nothing, and the only change detection that existed was

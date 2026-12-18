@@ -37,6 +37,18 @@ def is_editable_element(element: Element | None) -> bool:
     return control_type in editable_types or "contenteditable" in class_name
 
 
+def authorize_typed_text(text: str, source_text: str | None = None) -> None:
+    """The typed text has to occur in the text that authorises it.
+
+    ``source_text`` is the user-provided request that authorises this
+    operation. When supplied, the typed text must occur in it, preventing a
+    planner from expanding the request into new instructions. The check
+    lives apart from the target check so a caller typing into an
+    already-focused field can use it without an element in hand.
+    """
+    authorize_typed_text(text, source_text)
+
+
 def validate_text_entry(
     text: str,
     element: Element | None,

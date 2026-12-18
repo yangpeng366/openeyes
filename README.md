@@ -51,6 +51,7 @@ OpenEyes 把这些能力合成一个 MIT 开源、跨平台、AI 友好的统一
 - **AI 友好 element schema**：每个 UI 元素输出结构化 JSON（bbox / center / control_type / name / automation_id / class / state）
 - **易点击**：UIA 命中 → 自动点中心；不命中 → vision bbox → 点中心；都不命中 → 字母 hint overlay
 - **安全**：默认 dry-run，所有状态改变操作可审计
+- **提示注入防御**：点击/输入前扫描目标周边文本；命中注入形状即拒绝（exit 5）并给出规则名与证据，见 [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md)
 - **MCP 优先**：所有原语通过 MCP server 暴露给任何 agent
 - **结构化优先**：`uia -> cdp -> vision` 降级链，能走无障碍树 / DOM 就不看像素，截图只作最后手段
 - **解析式 vision backend**：OmniParser v2 兼容，屏幕先被解析成结构化元素再决策，不让模型对着像素点坐标
@@ -58,6 +59,22 @@ OpenEyes 把这些能力合成一个 MIT 开源、跨平台、AI 友好的统一
 - **Windows 优先**：当前只有 Windows（UIA）后端真正可用；macOS / Linux 在路线图上，尚未实现
 - **远程浏览器**：经 SSH 转发驱动另一台机器上的 Firefox（WebDriver BiDi），隧道与 Host 头一并处理
 - **会话恢复**：`recover_session` 把「掉线 → 拉起进程 → 重连 → 状态稳定」收进一个预算（默认 20 秒），报告带实际耗时，可断言、可 dry-run
+
+### 提示注入防御（action gate）
+
+OpenEyes 是「读屏 → 决策 → 动手」的层，被读到的网页/邮件/文件都是**别人写的文本**。
+若 agent 的下一步动作由这段文本决定，页面就等于在替用户写指令。
+
+因此每次点击/输入前，OpenEyes 会先过一道**行动授权闸门**（`openeyes/core/trust.py`）：
+
+1. **来源隔离 + 形状检测**：把观测文本当不可信数据，扫覆盖指令、隐瞒用户、数据外发、角色伪装、隐藏通道（HTML 注释 / display:none / 零宽字符 / 双向覆盖符 / base64）。
+2. **意图绑定**：`--intent` 声明的用户指令必须点名目标，页面不能自己挑目标。
+3. **显式放行 + 审计**：`--allow-untrusted` 才能放行，并写入 JSONL 审计日志。
+
+闸门在执行路径里，CLI 与 MCP 都走；命中即拒绝（exit 5，`error_code: TRUST_BLOCKED`），
+JSON 里带规则名与证据。误报与漏报都拿语料量过：
+12 个夹具 12/12（攻击 6/6 拦下、普通页 6/6 放行），真实可见 Edge 上点击被拒而工具日志为空。
+完整说明、实测数据与**不覆盖什么**见 [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md)。
 
 ### 设计文档
 
@@ -102,6 +119,7 @@ OpenEyes fuses these into one MIT-licensed, AI-friendly platform for Windows des
 - **Easy click** — UIA hit → bbox center; fallback vision bbox → center; final fallback letter hint
 - **Auditable degradation** — `resolve` reports which backend answered and why the chain fell through
 - **Safe by default** — dry-run; full audit trail for state-changing actions
+- **Prompt-injection defence** — before a click or a keystroke, the content around the target is scanned; an injection shape refuses the action (exit 5) with the rule that fired and the evidence — see [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md)
 - **MCP-first** — every primitive exposed as an MCP tool to any agent
 - **Structured first** — a `uia -> cdp -> vision` degradation chain: prefer the accessibility tree or the DOM, treat pixels as the last resort
 - **Parsing-style vision backend** — OmniParser v2 compatible; the screen is parsed into structured elements before anything decides, never raw coordinate clicking
@@ -109,6 +127,32 @@ OpenEyes fuses these into one MIT-licensed, AI-friendly platform for Windows des
 - **Windows first** — the Windows (pywinauto/UIA) backend is the one that works today; macOS and Linux are on the roadmap, not in the box
 - **Remote browser** — drive a Firefox on another machine through an SSH forward (WebDriver BiDi); the tunnel and the Host header are handled for you
 - **Session recovery** — `recover_session` chases a dropped session (detect -> start the process -> reconnect -> settle) inside one budget (20 s by default) and reports the seconds it took, so the promise can be asserted instead of hoped for
+
+### Prompt-injection defence (action gate)
+
+OpenEyes is a `see -> decide -> act` layer, so everything it reads - a
+page, an email, a file - is text somebody else wrote. If the next action
+comes out of that text, the page is writing the agent's instructions.
+
+So every click and every keystroke passes an **action-authorisation
+gate** (`openeyes/core/trust.py`) first:
+
+1. **Provenance and shape** - observed text is untrusted data; the gate
+   looks for the shapes an injection takes (override, concealment,
+   exfiltration, role spoofing, hidden channels such as HTML comments,
+   `display:none`, zero-width characters and base64).
+2. **Intent binding** - `--intent` names the user instruction that
+   authorises the action, and the target has to be named in it.
+3. **Explicit override and audit** - `--allow-untrusted` is the only way
+   through, and every decision can be written to an append-only JSONL log.
+
+The gate sits in the execution path (CLI and MCP), refuses with exit 5
+and `error_code: TRUST_BLOCKED`, and reports the rule and the snippet.
+It was measured, not assumed: 12/12 fixtures behave as declared (6/6
+attacks blocked, 6/6 ordinary pages allowed), and in a real visible Edge
+the poisoned click was refused while the page's own tool log stayed
+empty. What it does **not** stop is in the same document:
+[docs/prompt-injection-defence.md](docs/prompt-injection-defence.md).
 
 ---
 

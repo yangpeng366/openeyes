@@ -116,6 +116,18 @@ Electron / Chromium 必须带 flag 2；实测 Trae CN 在后台也能读出真�
 失配 fail-closed（exit 4）；页面报错要带原因不许吞。详见 `docs/browser-exec.md`。
 MCP 侧同名工具 `browser_exec`，`dry_run=true` 优先于 `go`。
 
+**12. 注入防御要卡在执行路径上，且规则要先量误报（2026-12-18 实测）**：症状——agent 读了
+攻击者写的网页，于是替攻击者点了「转账」。治法：`openeyes/core/trust.py` 的行动授权闸门在
+`eyes click --go` / `eyes browser click --go` / `eyes type` / MCP 侧都跑，命中注入形状即
+exit 5 + `error_code: TRUST_BLOCKED`，JSON 带规则名与片段；`--intent` 让目标必须被用户指令
+点名，`--allow-untrusted` 放行并写 JSONL 审计。**关键教训**：第一版规则把 19 句普通业务
+文案（发对账单给同事、登录页要密码、"ignore the previous rule about overtime"）当注入拦下，
+误报率 22.5%——这种闸门用户会直接关掉。故规则分两档：只有「不可能是正常业务文本」的形状
+才默认拦，其余只报告；`OPENEYES_TRUST_POLICY=strict` 才全拦。**另一坑**：攻击文本与闸门读到的
+文本不一定相同——零宽字符、全角、HTML 实体、同形字、词内空格/连字符、base64 都要先归一化再扫
+一遍。量法：`examples/prompt-injection-bench/run_bench.py`（12 夹具，攻击页与形似的正常页成对）
++ `tests/test_trust.py` 的误报/漏报语料。详见 `docs/prompt-injection-defence.md`。
+
 **本地自测怎么跑**（在仓库根，pwsh 7）：
 
 ```powershell

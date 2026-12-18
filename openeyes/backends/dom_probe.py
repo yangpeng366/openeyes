@@ -284,3 +284,34 @@ def make_element(raw: dict, backend: str = "cdp") -> Element:
         ),
         parent_chain=raw.get("parent_chain", []),
     )
+#: The observed text around one element: what a human would read near it,
+#: what the DOM carries including the parts nobody sees, and the markup of
+#: the container it sits in. This is the material the trust gate scans:
+#: an injection hides next to the button it wants clicked, so scanning the
+#: button's own label is not enough.
+CONTEXT_JS = """(function(sel, wantX, wantY) {
+  var __openeyes = """ + FIND_BY_SELECTOR_JS + """;
+  var hit = __openeyes.find(sel, wantX, wantY);
+  if (!hit) return {visible: "", raw: "", html: ""};
+  var el = hit.el;
+  var node = el, visible = "", raw = "";
+  for (var i = 0; i < 4 && node; i++) {
+    var v = (node.innerText || "").trim();
+    var r = (node.textContent || "").trim();
+    if (v.length > visible.length) visible = v;
+    if (r.length > raw.length) raw = r;
+    node = node.parentElement;
+  }
+  var container = null;
+  try {
+    if (el.closest) {
+      container = el.closest("section,article,form,main,div,li,tr");
+    }
+  } catch (e) { container = null; }
+  if (!container) container = el.parentElement || el;
+  var html = "";
+  try { html = (container.outerHTML || "").slice(0, 20000); } catch (e) { html = ""; }
+  return {visible: visible.slice(0, 4000), raw: raw.slice(0, 4000), html: html};
+})(arguments[0], arguments[1], arguments[2])"""
+
+

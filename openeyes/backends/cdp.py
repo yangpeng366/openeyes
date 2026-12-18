@@ -22,6 +22,7 @@ from typing import Any
 import websocket
 
 from openeyes.backends.dom_probe import (
+    CONTEXT_JS,
     FIND_BY_SELECTOR_JS,
     control_type_map,
     dom_js,
@@ -661,3 +662,24 @@ def exec_js(conn, expression: str, await_promise: bool = False,
     """
     return conn.evaluate(expression, await_promise=await_promise,
                          timeout=timeout)
+def context_around(conn, element: Element) -> dict:
+    """What the page says around an element - visible text, raw text, markup.
+
+    The trust gate needs the context, not the label: a prompt injection
+    hides next to the button it wants clicked, and often not on it. The raw
+    text carries the parts a human never sees (display:none, comments),
+    because that is where the attack lives.
+    """
+    cx, cy = element.center.x, element.center.y
+    sel = selector_for(element)
+    expr = (CONTEXT_JS
+            .replace("arguments[0]", repr(sel))
+            .replace("arguments[1]", str(int(cx)))
+            .replace("arguments[2]", str(int(cy))))
+    try:
+        out = conn.evaluate(expr)
+    except CDPError:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+

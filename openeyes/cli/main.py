@@ -41,6 +41,7 @@ from openeyes.core.capture import capture_screen, capture_window
 from openeyes.core.coords import to_screen_point
 from openeyes.core.focus import focus_window_checked
 from openeyes.core.selector import detect_elements, find_elements
+from openeyes.core.trust import authorize_action
 from openeyes.core.windows import find_window, foreground_window
 
 if TYPE_CHECKING:
@@ -953,6 +954,46 @@ def _window_origin(hwnd: int) -> tuple[int, int]:
     return int(left), int(top)
 
 
+def _guard_context(elems, limit: int = 500) -> str:
+    """What the window says: the names of the elements the agent can see.
+
+    This is observed content, and the trust gate treats it as text somebody
+    else wrote. It comes from the tree the click already needed, so the gate
+    costs nothing extra on a selector-based click.
+    """
+    names = []
+    for el in elems:
+        name = (el.name or "").strip()
+        if name:
+            names.append(name)
+        if len(names) >= limit:
+            break
+    return "\n".join(names)
+
+
+def _element_at_point(elems, x: int, y: int, hwnd: int):
+    """The element under an absolute screen point, if the tree knows one.
+
+    A click by coordinates still lands on something, and the gate needs to
+    know what. The smallest element at the point wins - that is the one a
+    person would call the control.
+    """
+    try:
+        origin_x, origin_y = _window_origin(hwnd)
+    except Exception:
+        return None
+    lx, ly = x - origin_x, y - origin_y
+    best = None
+    for el in elems:
+        box = el.bbox
+        if box.w <= 0 or box.h <= 0:
+            continue
+        if box.x <= lx <= box.x + box.w and box.y <= ly <= box.y + box.h:
+            area = box.w * box.h
+            if best is None or area < best[0]:
+                best = (area, el)
+    return best[1] if best else None
+
 @cli.command("click")
 @click.option("--window", type=int, default=0)
 @click.option("--x", type=int,
@@ -987,11 +1028,20 @@ def _window_origin(hwnd: int) -> tuple[int, int]:
                    "accepted so scripts can say it out loud")
 @click.option("--go", "go", is_flag=True,
               help="actually click. Default is dry-run.")
+@click.option("--intent", default=None,
+              help="the user instruction that authorises this click; the "
+                   "target has to be named in it")
+@click.option("--allow-untrusted", is_flag=True,
+              help="let the click through even when the content around the "
+                   "target carries a prompt-injection shape (audited)")
+@click.option("--no-guard", is_flag=True,
+              help="do not run the trust gate for this click")
 @json_option
 def tap(window: int, x: int | None, y: int | None,
           name_contains: str | None, control_type: str | None, regex: str | None,
           button: str, double: bool, return_to_origin: bool,
           focus_titlebar: bool, method: str, budget: int, go: bool, dry_run: bool,
+          intent: str | None, allow_untrusted: bool, no_guard: bool,
           as_json: bool) -> None:
     """Click by coordinates OR by element selector.
 
@@ -1037,9 +1087,18 @@ def tap(window: int, x: int | None, y: int | None,
     """
     go = go and not dry_run
     target = None
+    elems = []
     if x is not None and y is not None:
         cx, cy = x, y
         desc = f"@ ({cx},{cy})"
+        if window and not no_guard:
+            # A click by coordinates still lands on something: read the tree
+            # so the gate knows what is there, and what the window says.
+            try:
+                elems = detect_elements(window, restore=False)
+            except Exception:
+                elems = []
+            target = _element_at_point(elems, cx, cy, window)
     elif name_contains or control_type or regex:
         if not window:
             raise click.UsageError("--window is required for selector-based click")
@@ -1067,15 +1126,41 @@ def tap(window: int, x: int | None, y: int | None,
     else:
         raise click.UsageError("need --x/--y OR --name-contains/--control-type/--regex")
 
+    # The trust gate. The content around the target is untrusted, and the
+    # click has to be the one the user asked for. A refusal is a refusal:
+    # the action does not happen, and the caller is told why.
+    decision = None
+    if not no_guard:
+        decision = authorize_action(
+            action="click",
+            target=target.name if target is not None else "",
+            context=_guard_context(elems),
+            intent=intent,
+            allow_untrusted=allow_untrusted,
+        )
+        if (decision.blocked or decision.needs_approval) and go:
+            emit_error(
+                "the trust gate refused this click: "
+                + "; ".join(decision.reasons),
+                code=5, hwnd=window, error_code="TRUST_BLOCKED",
+                trust=decision.to_dict(),
+            )
+            return
+
     if not go:
         if as_json or wants_json():
             emit_json({"ok": True, "clicked": False, "dry_run": True,
                        "center": {"x": cx, "y": cy}, "description": desc,
                        "target": target.to_dict() if target else None,
                        "method": method, "physical_input": False,
-                       "focus_stolen": False, "cursor_moved": False})
+                       "focus_stolen": False, "cursor_moved": False,
+                       "trust": decision.to_dict() if decision else None})
             return
         click.echo(f"[dry-run] would click {desc} ({method})")
+        if decision is not None and (decision.blocked
+                                     or decision.needs_approval):
+            click.echo("[dry-run] the trust gate would refuse this click: "
+                       + "; ".join(decision.reasons), err=True)
         return
 
     # A right click or a double click is a physical gesture: no semantic
@@ -1186,9 +1271,19 @@ def hotkey(combo: str, as_json: bool) -> None:
 @cli.command()
 @click.option("--text", required=True)
 @click.option("--interval", type=float, default=0.0)
+@click.option("--source-text", default=None,
+              help="the user text that authorises --text; --text has to occur "
+                   "in it (agent safety guard)")
 @json_option
-def type(text: str, interval: float, as_json: bool) -> None:
+def type(text: str, interval: float, source_text: str | None,
+        as_json: bool) -> None:
     """Type a literal string."""
+    from openeyes.core.safety import TextEntryValidationError, authorize_typed_text
+    try:
+        authorize_typed_text(text, source_text)
+    except TextEntryValidationError as exc:
+        emit_error(str(exc), code=5, error_code="TEXT_NOT_AUTHORIZED")
+        return
     try:
         type_text(text, interval=interval)
     except ValueError as exc:
@@ -1581,11 +1676,20 @@ def _click_note(report: dict) -> str:
 @click.option("--control-type", default=None)
 @click.option("--url-contains", default=None)
 @click.option("--go", "go", is_flag=True, help="actually click")
+@click.option("--intent", default=None,
+              help="the user instruction that authorises this click; the "
+                   "target has to be named in it")
+@click.option("--allow-untrusted", is_flag=True,
+              help="let the click through even when the content around the "
+                   "target carries a prompt-injection shape (audited)")
+@click.option("--no-guard", is_flag=True,
+              help="do not run the trust gate for this click")
 @json_option
 def browser_click(port: int, protocol: str, host_header: str | None,
                    hint: str | None, idx: int | None, name_contains: str | None,
                    control_type: str | None, url_contains: str | None,
-                   go: bool, as_json: bool) -> None:
+                   go: bool, intent: str | None, allow_untrusted: bool,
+                   no_guard: bool, as_json: bool) -> None:
     """Click a single element resolved by hint/idx/name-contains."""
     browser_backend = _backend(protocol)
     try:
@@ -1598,14 +1702,41 @@ def browser_click(port: int, protocol: str, host_header: str | None,
         return
     desc = (f"[{protocol}] '{chosen.name}' ({chosen.control_type}) "
             f"center=({chosen.center.x},{chosen.center.y})")
+    # The trust gate reads the page around the target: an injection hides
+    # next to the button it wants clicked, and often not on it.
+    context = browser_backend.context_around(conn, chosen) or {}
+    decision = None
+    if not no_guard:
+        decision = authorize_action(
+            action="click",
+            target=chosen.name,
+            context="\n".join([context.get("visible", ""),
+                               context.get("raw", "")]),
+            markup=context.get("html", ""),
+            intent=intent,
+            allow_untrusted=allow_untrusted,
+        )
+        if (decision.blocked or decision.needs_approval) and go:
+            emit_error(
+                "the trust gate refused this click: "
+                + "; ".join(decision.reasons),
+                code=5, port=port, error_code="TRUST_BLOCKED",
+                trust=decision.to_dict(),
+            )
+            return
     if not go:
         if as_json or wants_json():
             emit_json({"ok": True, "clicked": False, "dry_run": True,
                        "center": {"x": chosen.center.x, "y": chosen.center.y},
                        "description": desc,
-                       "target": chosen.to_dict()})
+                       "target": chosen.to_dict(),
+                       "trust": decision.to_dict() if decision else None})
             return
         click.echo(f"[dry-run] would click {desc}")
+        if decision is not None and (decision.blocked
+                                     or decision.needs_approval):
+            click.echo("[dry-run] the trust gate would refuse this click: "
+                       + "; ".join(decision.reasons), err=True)
         return
     report = browser_backend.click_center(conn, chosen) or {}
     if as_json or wants_json():
@@ -2006,3 +2137,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+

@@ -73,6 +73,7 @@ from openeyes.core.capture import capture_screen, capture_window
 from openeyes.core.hints import assign_hints
 from openeyes.core.safety import is_foreground_window, validate_text_entry
 from openeyes.core.selector import detect_elements, find_elements
+from openeyes.core.trust import authorize_action
 from openeyes.core.windows import find_window
 
 server = Server("openeyes")
@@ -945,6 +946,28 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                             "hwnd": guard_hwnd,
                             "tool": name,
                         }))]
+                    guard_hwnd = arguments.get("hwnd")
+                    if guard_hwnd:
+                        try:
+                            seen = detect_elements(guard_hwnd, restore=False)
+                        except Exception:
+                            seen = []
+                        observed = "\n".join(
+                            (el.name or "").strip() for el in seen
+                            if (el.name or "").strip()
+                        )
+                        decision = authorize_action(
+                            action="click", target="", context=observed,
+                        )
+                        if decision.blocked or decision.needs_approval:
+                            return [TextContent(type="text", text=_to_json({
+                                "error": ("the trust gate refused this "
+                                          "click: "
+                                          + "; ".join(decision.reasons)),
+                                "error_code": "TRUST_BLOCKED",
+                                "tool": name,
+                                "trust": decision.to_dict(),
+                            }))]
                     click_xy(cx, cy, button=arguments.get("button", "left"),
                              double=arguments.get("double", False))
                 return [TextContent(type="text", text=_to_json({
@@ -966,6 +989,39 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                               "(name_contains / control_type / regex)"),
                     "tool": name,
                 }))]
+
+            # The trust gate. The window's text is untrusted, and a host
+            # cannot switch the gate off: a refusal is the safe answer to
+            # a tool call, and the host is told which shape it found.
+            if not dry_run:
+                try:
+                    seen = detect_elements(hwnd, restore=False)
+                except Exception:
+                    seen = []
+                picked = find_elements(
+                    seen,
+                    name_contains=arguments.get("name_contains"),
+                    control_type=arguments.get("control_type"),
+                    regex=arguments.get("regex"),
+                )
+                target = picked[0] if picked else None
+                observed = "\n".join(
+                    (el.name or "").strip() for el in seen
+                    if (el.name or "").strip()
+                )
+                decision = authorize_action(
+                    action="click",
+                    target=target.name if target is not None else "",
+                    context=observed,
+                )
+                if decision.blocked or decision.needs_approval:
+                    return [TextContent(type="text", text=_to_json({
+                        "error": ("the trust gate refused this click: "
+                                  + "; ".join(decision.reasons)),
+                        "error_code": "TRUST_BLOCKED",
+                        "tool": name,
+                        "trust": decision.to_dict(),
+                    }))]
 
             # A selector goes through the same ladder as click_by_id:
             # invoke first, then message, then a pixel click paid for from
@@ -1155,6 +1211,15 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                     "would_send_chars": len(text),
                     "dry_run": True,
                 }))]
+            decision = authorize_action(action="type_text", context=text)
+            if decision.blocked or decision.needs_approval:
+                return [TextContent(type="text", text=_to_json({
+                    "error": ("the trust gate refused to type this text: "
+                              + "; ".join(decision.reasons)),
+                    "error_code": "TRUST_BLOCKED",
+                    "tool": name,
+                    "trust": decision.to_dict(),
+                }))]
             type_text(text, interval=interval)
             return [TextContent(type="text", text=_to_json(
                 {"sent": True, "sent_chars": len(text), "dry_run": False}))]
@@ -1285,6 +1350,27 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                         "would_click": True,
                         "center": {"x": chosen.center.x, "y": chosen.center.y},
                         "target": chosen.to_dict(),
+                    }))]
+                context_fn = getattr(backend, "context_around", None)
+                try:
+                    context = (context_fn(conn, chosen)
+                               if context_fn else {}) or {}
+                except Exception:
+                    context = {}
+                decision = authorize_action(
+                    action="click",
+                    target=chosen.name,
+                    context="\n".join([context.get("visible", ""),
+                                       context.get("raw", "")]),
+                    markup=context.get("html", ""),
+                )
+                if decision.blocked or decision.needs_approval:
+                    return [TextContent(type="text", text=_to_json({
+                        "error": ("the trust gate refused this click: "
+                                  + "; ".join(decision.reasons)),
+                        "error_code": "TRUST_BLOCKED",
+                        "tool": name,
+                        "trust": decision.to_dict(),
                     }))]
                 report = backend.click_center(conn, chosen) or {}
                 answer = {

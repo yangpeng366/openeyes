@@ -91,6 +91,26 @@ VIEWPORT_ORIGIN_BACKENDS = ("bidi",)
 REFUSING_VIEWPORT_ORIGIN_BACKENDS = ("cdp",)
 
 
+def context_around(protocol: str = DEFAULT_PROTOCOL, conn: Any = None,
+                   element: Any = None) -> dict:
+    """What the page says around an element: visible text, raw text, markup.
+
+    The trust gate needs this, because a prompt injection hides next to the
+    control it wants clicked rather than on it. A backend that cannot
+    answer returns an empty dict rather than a guess - the caller then has
+    less to scan, and says so in its own report.
+    """
+    backend = backend_for(protocol)
+    fn = getattr(backend, "context_around", None)
+    if fn is None:
+        return {}
+    try:
+        out = fn(conn, element)
+    except Exception:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
 def viewport_origin(protocol: str = DEFAULT_PROTOCOL, conn: Any = None,
                     element: Any = None):
     """The viewport's screen corner for *protocol*, or a stated refusal."""
