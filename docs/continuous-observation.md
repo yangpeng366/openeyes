@@ -105,3 +105,48 @@ python examples/bench_changes.py --events 20000 --payload-chars 24
 That benchmark measures merging and summarising, and the flush decision. It
 does not measure change *detection*: deciding that something changed is the
 caller's job, and its cost is the cost of the backend that produces it.
+## Which controls changed
+
+`openeyes.agent.element_diff` answers the question the change accumulator then
+carries: given two element lists, what changed? The unit is the element - not the
+character and not the pixel. An element has an identity that survives a move, so
+"moved" is distinguishable from "gone and another one arrived", which a
+character diff and a pixel diff both cannot say.
+
+Identity is `automation_id` when the backend offers one, because that is the
+identifier the accessibility tree gives a control and it keeps pointing at the
+same control when the label changes at runtime - a countdown, a spinner, a status
+line. Without it the identity is the control type plus the visible name. Two
+elements that still share an identity are told apart by position, so a page with
+two unnamed OK buttons does not merge them into one.
+
+The delta has four kinds - added, removed, moved, changed - and `changed` names the
+attribute that changed: the label, the enabled flag, the visible flag, the focus, the
+selected flag, the class, or the place in the parent chain. A control that keeps
+its `automation_id` but changes its label is the *same control with a new label*,
+not a removal plus an addition, and the delta says so.
+
+Every report carries the control's *name*, not only its identity: `id:btn_1` is
+precise and useless to read. The identity is how the diff matches; the name is
+what a reader needs.
+
+The delta is bounded: `max_per_kind` caps each kind, and anything beyond is
+counted in `dropped` with `truncated` set. `to_change_events` turns the delta into
+the events the accumulator merges.
+
+What the diff cannot see today: the *value* of a text field. `Element` has no
+`value` field, so a field whose value changed looks unchanged to this diff even
+though the DOM probe already collects it and throws it away on the way into the
+element schema. Until the schema carries it, a value change is a text-level fact,
+not an element-level one.
+
+
+Measure the element diff on its own:
+
+```powershell
+python examples/bench_element_diff.py --elements 250 --changed 5
+```
+
+That benchmark compares two synthetic element lists. It does not measure the
+scan that produced them: enumerating a window's accessibility tree costs what it
+costs, and the diff is the cheap half.

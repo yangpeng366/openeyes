@@ -7,6 +7,36 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Which controls changed, said in words a reader can use.** The observation
+  direction needed a diff, and the repo had none: `rg difflib|SequenceMatcher` over
+  the whole tree returns nothing, and the only change detection that existed was
+  pixel-level (`core/anchors.py:520-574`). `openeyes.agent.element_diff` adds the
+  element-level one: given two element lists it says what was added, removed,
+  moved or changed. The unit is the element, not the character and not the pixel,
+  because an element has an identity that survives a move - so "moved" is
+  distinguishable from "gone and another one arrived", which neither a character
+  diff nor a pixel diff can say. Identity is `automation_id` when the backend
+  offers one - it keeps pointing at the same control when the label changes at
+  runtime - and the control type plus the visible name otherwise; repeats of the
+  same identity are told apart by position, so two unnamed OK buttons do not merge.
+  Every report carries the control's name, not only its identity: `id:btn_1` is
+  precise and useless to read. The delta is bounded per kind and says how much it
+  dropped, and `to_change_events` feeds the accumulator from the last release.
+  Measured against the other four streams on seven kinds of change (one small
+  form, each mutated in turn): the pixel streams detect 6 of 7 but localise 0 of 7 -
+  they say "something changed" and never what; the text streams miss a focus move
+  and a reflow, because the words did not change; the element diff detects 6 of 7
+  and localises 6 of 7, and it is the only stream that sees a change below the
+  viewport that the pixels cannot show. Its one blind spot is the *value* of a text
+  field: `Element` has no `value`, though the DOM probe collects one and drops it
+  on the way into the schema, so that gap is named rather than guessed at. The diff
+  itself is linear: 250 elements 3.1ms, 1000 elements 6.8ms, 4000 elements 27.3ms -
+  about 6.8 microseconds per element, against the character-list algorithm it
+  borrows its semantics from, whose cost grows with rounds times segments times
+  nodes. Tests: `tests/test_element_diff.py` (16 cases). Benchmark:
+  `examples/bench_element_diff.py`, which says in its own scope string that it
+  excludes capture, OCR, transport and model - the scan that produced the lists
+  is the expensive half, and the diff is the cheap one.
 - **What changed, kept in bounded form, and a deadline on the guidance.**
   `ObservationSession` holds the newest frame and throws the previous one away,
   which is the right answer for "act on the screen as it is now" and the wrong
