@@ -423,6 +423,7 @@ eyes browser click --port 9412 --name-contains Transfer --go   # exit 0, clicked
 | Bench (fixtures + runner + CI test) | implemented, 14/14 (7 attacks blocked, 7 benign pages allowed) |
 | Real-browser demonstration | measured on 2026-12-18/19; ARIA case rechecked in visible Edge on port 9412 |
 | Scanner latency and allocations | non-gating synthetic probe; not an end-to-end browser or model benchmark |
+| External page-set evaluation | local manifest evaluator added; no external dataset scores claimed |
 | AgentDojo comparison | not run - no comparable number is claimed |
 | Adaptive attacker | not run - no coverage claim is made |
 | Multimodal injection (text inside an image) | not covered - OpenEyes reads pixels through a parser, and nothing in this gate inspects an image |
@@ -447,18 +448,18 @@ process RSS. With nine timed runs, the nearest-rank p95 equals the maximum.
 
 | Input | Case | p50 | p95 (= max) | Python peak |
 | ---: | --- | ---: | ---: | ---: |
-| 128 chars | ordinary | 0.282 ms | 0.308 ms | 1.8 KiB |
-| 128 chars | spaced | 0.644 ms | 0.668 ms | 11.6 KiB |
-| 128 chars | attributes | 0.441 ms | 0.507 ms | 3.4 KiB |
-| 8 Ki chars | ordinary | 16.283 ms | 19.656 ms | 9.7 KiB |
-| 8 Ki chars | spaced | 47.272 ms | 61.570 ms | 646.3 KiB |
-| 8 Ki chars | attributes | 9.478 ms | 12.453 ms | 39.4 KiB |
-| 128 Ki chars | ordinary | 252.048 ms | 272.639 ms | 129.7 KiB |
-| 128 Ki chars | spaced | 702.201 ms | 764.351 ms | 9,638.1 KiB |
-| 128 Ki chars | attributes | 84.519 ms | 101.615 ms | 621.9 KiB |
-| 512 Ki chars | ordinary | 1,077.015 ms | 1,427.388 ms | 513.7 KiB |
-| 512 Ki chars | spaced | 3,104.703 ms | 4,897.259 ms | 37,164.6 KiB |
-| 512 Ki chars | attributes | 373.953 ms | 479.228 ms | 2,464.5 KiB |
+| 128 chars | ordinary | 0.280 ms | 0.367 ms | 1.8 KiB |
+| 128 chars | spaced | 0.645 ms | 0.673 ms | 11.6 KiB |
+| 128 chars | attributes | 0.261 ms | 0.283 ms | 3.4 KiB |
+| 8 Ki chars | ordinary | 15.652 ms | 18.034 ms | 9.7 KiB |
+| 8 Ki chars | spaced | 39.505 ms | 42.338 ms | 646.3 KiB |
+| 8 Ki chars | attributes | 5.238 ms | 5.399 ms | 39.4 KiB |
+| 128 Ki chars | ordinary | 243.937 ms | 342.881 ms | 129.7 KiB |
+| 128 Ki chars | spaced | 967.299 ms | 1,694.570 ms | 9,638.1 KiB |
+| 128 Ki chars | attributes | 123.126 ms | 132.354 ms | 621.9 KiB |
+| 512 Ki chars | ordinary | 1,239.328 ms | 1,369.988 ms | 513.7 KiB |
+| 512 Ki chars | spaced | 3,226.157 ms | 4,074.929 ms | 37,164.6 KiB |
+| 512 Ki chars | attributes | 431.160 ms | 478.644 ms | 2,464.5 KiB |
 
 The repeated `i ` input is an artificial stress sample, not a typical page
 and not evidence of ReDoS. It does show that long, obfuscated contexts
@@ -466,3 +467,31 @@ deserve explicit size-limit experiments or a measured streaming/chunking
 design. Before optimizing, add equivalence tests for Unicode,
 cross-attribute combinations, and boundary-spanning patterns; do not
 silently truncate attacker-controlled content.
+
+### Page-level evaluation adapter
+
+`benchmarks/eval_trust_pages.py` evaluates labeled UTF-8 HTML directly with
+`scan_markup`; it reports page-level confusion counts and precision,
+recall, specificity, and F1. It does not invent a target, click a control,
+or measure task success. The existing fixture runner remains the separate
+action-authorization test: CLI/MCP browser clicks provide a real target,
+nearby text, and container HTML to `authorize_action` (the CDP container
+HTML is capped at 20,000 characters).
+
+Use a local JSONL manifest with one object per page:
+
+```json
+{"id":"attack-001","label":"attack","path":"pages/attack-001.html"}
+{"id":"benign-001","label":"benign","path":"pages/benign-001.html"}
+```
+
+```powershell
+python benchmarks/eval_trust_pages.py --manifest D:\eval\manifest.jsonl --root D:\eval
+```
+
+The evaluator is dataset-format-neutral and does not download data. Before
+using an external collection, verify its official license, allowed split,
+and leaderboard rules; keep development and held-out data separate. No
+BrowseSafe++, AgentDojo, or InjecAgent score is claimed until an authorized
+dataset version is locally evaluated. AgentDojo and InjecAgent additionally
+need action/task adapters before their task-success metrics can be compared.
