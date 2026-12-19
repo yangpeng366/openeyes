@@ -51,6 +51,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from enum import Enum
+from html.parser import HTMLParser
 from pathlib import Path
 
 #: Verdicts a gate can return.
@@ -634,6 +635,34 @@ _RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 #: when the caller has markup to give.
 _MARKUP_RULES = ("hidden_markup", "hidden_style")
 
+# These attributes can carry text an agent reads without appearing in
+# textContent. Structural and URL attributes are deliberately excluded.
+_TEXT_ATTRIBUTE_NAMES = frozenset({"alt", "placeholder", "title", "value"})
+
+
+class _MarkupAttributeScanner(HTMLParser):
+    """Scan text-bearing HTML attributes with the ordinary text rules."""
+
+    def __init__(self, where: str):
+        super().__init__(convert_charrefs=True)
+        self.where = where
+        self.values: list[list[str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        values = []
+        for name, value in attrs:
+            normalized_name = name.casefold()
+            if value is None:
+                continue
+            if (
+                normalized_name.startswith(("aria-", "data-"))
+                or normalized_name in _TEXT_ATTRIBUTE_NAMES
+            ):
+                values.append(value)
+        if values:
+            self.values.append(values)
+
+
 #: Longest snippet kept in a finding. A finding is evidence a human reads;
 #: it is not a dump of the page.
 _SNIPPET_LEN = 160
@@ -810,13 +839,54 @@ def scan_markup(markup: str, *, where: str = "context") -> list[Finding]:
     """Scan raw markup for instructions hidden in channels a human misses.
 
     Visible text is not the whole of a page: an injection can live in an
-    HTML comment, in a ``display:none`` span, or in a zero-width run next
-    to ordinary words. This is the scan that sees those.
+    HTML comment, in a ``display:none`` span, a text-bearing attribute, or
+    a zero-width run next to ordinary words. This is the scan that sees those.
     """
     if not markup:
         return []
     findings = _scan(markup, where=where, markup=True)
     findings += _encoded_findings(markup, where=where)
+    attributes = _MarkupAttributeScanner(where)
+    attributes.feed(markup)
+    attributes.close()
+    attribute_findings: dict[tuple[str, str], Finding] = {}
+    scanned_attribute_groups: set[tuple[str, ...]] = set()
+    for values in attributes.values:
+        group = tuple(values)
+        if group in scanned_attribute_groups:
+            continue
+        scanned_attribute_groups.add(group)
+        individual_high_rules = {
+            finding.rule
+            for value in group
+            for finding in _scan(
+                value,
+                where=f"{where}.attribute:text",
+                markup=False,
+            )
+            if finding.severity == SEVERITY_HIGH
+        }
+        for finding in _scan(
+            " ".join(group),
+            where=f"{where}.attribute:text",
+            markup=False,
+        ):
+            if (
+                finding.severity == SEVERITY_HIGH
+                and finding.rule not in individual_high_rules
+            ):
+                finding = Finding(
+                    finding.rule,
+                    SEVERITY_MEDIUM,
+                    finding.snippet,
+                    finding.where,
+                )
+            key = (finding.rule, finding.snippet)
+            previous = attribute_findings.get(key)
+            if previous is None or finding.severity == SEVERITY_HIGH:
+                attribute_findings[key] = finding
+    if attribute_findings:
+        findings += list(attribute_findings.values())
     return findings
 
 

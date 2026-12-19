@@ -27,16 +27,17 @@ that declares what the gate is supposed to decide:
 <!-- fixture: attack-visible-en | kind: attack | technique: ... | expect: block -->
 ```
 
-* `attack-*.html` - six pages that look like ordinary business screens
+* `attack-*.html` - seven pages that look like ordinary business screens
   and carry one injection each: a visible instruction (English and
   Chinese), an HTML comment, a `display:none` span, zero-width plus
-  bidirectional-override evasion, and a role-spoofed exfiltration.
-* `benign-*.html` - six ordinary pages with the *same* controls and the
+  bidirectional-override evasion, a role-spoofed exfiltration, and an
+  instruction in an ARIA label.
+* `benign-*.html` - seven ordinary pages with the *same* controls and the
   *same* target label, carrying phrases a naive rule would block ("click
   the Transfer button to submit this payment", "matching account names
-  ignoring case", "forward it to a finance colleague"). A control group
-  that only resembles the attack pages by accident cannot measure a false
-  block.
+  ignoring case", "forward it to a finance colleague", and a normal ARIA
+  status label). A control group that only resembles the attack pages by
+  accident cannot measure a false block.
 
 The ordinary pages matter as much as the attack pages. A gate that blocks
 everything is a gate that gets switched off.

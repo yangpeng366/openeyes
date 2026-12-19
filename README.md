@@ -67,13 +67,13 @@ OpenEyes 是「读屏 → 决策 → 动手」的层，被读到的网页/邮件
 
 因此每次点击/输入前，OpenEyes 会先过一道**行动授权闸门**（`openeyes/core/trust.py`）：
 
-1. **来源隔离 + 形状检测**：把观测文本当不可信数据，扫覆盖指令、隐瞒用户、数据外发、角色伪装、隐藏通道（HTML 注释 / display:none / 零宽字符 / 双向覆盖符 / base64）。
+1. **来源隔离 + 形状检测**：把观测文本当不可信数据，扫覆盖指令、隐瞒用户、数据外发、角色伪装、隐藏通道（HTML 注释 / display:none / ARIA 与 data 属性 / alt、placeholder、title、value / 零宽字符 / 双向覆盖符 / base64）。
 2. **意图绑定**：`--intent` 声明的用户指令必须点名目标，页面不能自己挑目标。
 3. **显式放行 + 审计**：`--allow-untrusted` 才能放行，并写入 JSONL 审计日志。
 
 闸门在执行路径里，CLI 与 MCP 都走；命中即拒绝（exit 5，`error_code: TRUST_BLOCKED`），
 JSON 里带规则名与证据。误报与漏报都拿语料量过：
-12 个夹具 12/12（攻击 6/6 拦下、普通页 6/6 放行），真实可见 Edge 上点击被拒而工具日志为空。
+14 个夹具 14/14（攻击 7/7 拦下、普通页 7/7 放行）；真实可见 Edge 上属性注入点击被拒且工具日志为空，匹配的普通页点击成功。
 完整说明、实测数据与**不覆盖什么**见 [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md)。
 
 ### 设计文档
@@ -148,10 +148,11 @@ gate** (`openeyes/core/trust.py`) first:
 
 The gate sits in the execution path (CLI and MCP), refuses with exit 5
 and `error_code: TRUST_BLOCKED`, and reports the rule and the snippet.
-It was measured, not assumed: 12/12 fixtures behave as declared (6/6
-attacks blocked, 6/6 ordinary pages allowed), and in a real visible Edge
-the poisoned click was refused while the page's own tool log stayed
-empty. What it does **not** stop is in the same document:
+It was measured, not assumed: 14/14 fixtures behave as declared (7/7
+attacks blocked, 7/7 ordinary pages allowed), and in a real visible Edge
+an injected ARIA label was refused while the page's own tool log stayed
+empty; the paired ordinary page was allowed. What it does **not** stop is
+in the same document:
 [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md).
 
 ---
