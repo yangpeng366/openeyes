@@ -43,7 +43,7 @@ AI 友好的 Windows 桌面操作原语：`see → resolve → act`。
 - MCP：`openeyes-mcp`，工具名与 CLI 一一对应。
 - 退出码：0 成功 / 1 失败 / 2 参数错 / 3 没匹配到目标 / 4 后端不可达 / 5 动作没生效。
   JSON 走 stdout，人读错误走 stderr。
-- 元素字段：`bbox / center / control_type / name / automation_id / class / state`。
+- 元素字段：`bbox / center / control_type / name / automation_id / class / state / value`。
 - 要更深：README 的 Architecture 与 Record & Replay 两节。
 
 ## 已知边界

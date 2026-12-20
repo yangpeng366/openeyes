@@ -48,7 +48,7 @@ OpenEyes 把这些能力合成一个 MIT 开源、跨平台、AI 友好的统一
 
 ### 特性
 
-- **AI 友好 element schema**：每个 UI 元素输出结构化 JSON（bbox / center / control_type / name / automation_id / class / state）
+- **AI 友好 element schema**：每个 UI 元素输出结构化 JSON（bbox / center / control_type / name / automation_id / class / state / value）
 - **易点击**：UIA 命中 → 自动点中心；不命中 → vision bbox → 点中心；都不命中 → 字母 hint overlay
 - **安全**：默认 dry-run，所有状态改变操作可审计
 - **提示注入防御**：点击/输入前扫描目标周边文本；命中注入形状即拒绝（exit 5）并给出规则名与证据，见 [docs/prompt-injection-defence.md](docs/prompt-injection-defence.md)
@@ -88,7 +88,7 @@ JSON 里带规则名与证据。误报与漏报都拿语料量过：
 - MCP：直接挂 `openeyes-mcp`，工具名与 CLI 一一对应，参数即 JSON schema
 - 退出码：0 成功、1 失败、2 参数错、3 没匹配到目标、4 后端不可达、5 动作没生效
   （JSON 走 stdout，人读的错误行走 stderr，所以 stdout 永远可直接喂解析器）
-- 元素 schema：`bbox / center / control_type / name / automation_id / class / state`，可直接喂给模型
+- 元素 schema：`bbox / center / control_type / name / automation_id / class / state / value`，可直接喂给模型
 - 降级链：`uia -> cdp -> vision`，拿到的 `source` 字段说明这答案从哪来
 
 要改行为或做深度集成时再读 [Architecture](#architecture) 与 [Record & Replay](#record--replay-v020)；交接要点见 [AGENTS.md](AGENTS.md)。

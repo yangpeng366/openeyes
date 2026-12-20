@@ -14,6 +14,12 @@ versioning: [Semantic Versioning](https://semver.org/).
   failures.
 
 ### Added
+- **Element carries the control's value.** The DOM probe had always read a
+  text field's `value`; `make_element` dropped it on the way into the
+  schema, which is the one blind spot `element_diff` named. `Element.value`
+  carries it now (default `""` for backends that do not read one), and
+  `element_diff` reports a changed value as a `value` change - so "the field
+  went from empty to 42" is something a reader can see.
 - **An action-authorisation gate, so untrusted text cannot make the agent
   act.** OpenEyes reads text it did not write - a page, an email, a file -
   and then clicks. That is the prompt-injection path: the page writes the

@@ -270,7 +270,7 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    both return the same structured `Element` schema.
    No LLM vision needed, no model on disk. The DOM probe returns structured
    ``Element[]`` with name, role, viewport-relative bbox, automation_id,
-   class, parent chain. The probe walks open shadow roots too, so a control
+   class, parent chain, value. The probe walks open shadow roots too, so a control
    inside one is addressable by name like any other; a closed root stays
    invisible, which is what a closed root means. It walks same-origin frames
    as well, and reports a control inside one with its place on the *page*
@@ -297,7 +297,7 @@ first, then falls back to local templates plus OCR - see the `trae-client` skill
    CDP, ~123 MB RAM, for unattended bulk extraction. Same DOM path.
 
 All backends emit the same ``Element`` schema
-(``backend / control_type / name / bbox / center / automation_id / hint
+(``backend / control_type / name / bbox / center / automation_id / hint / value
 ...``) so CLI / MCP / hints module are backend-agnostic.
 
 ## Quick commands

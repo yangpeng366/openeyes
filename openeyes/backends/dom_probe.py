@@ -282,6 +282,7 @@ def make_element(raw: dict, backend: str = "cdp") -> Element:
             focused=raw.get("focused", False),
         ),
         parent_chain=raw.get("parent_chain", []),
+        value=raw.get("value", "") or "",
     )
 #: The observed text around one element: what a human would read near it,
 #: what the DOM carries including the parts nobody sees, and the markup of

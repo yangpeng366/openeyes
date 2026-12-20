@@ -27,6 +27,7 @@ def test_make_element_parses_raw_dict():
         "enabled": True,
         "visible": True,
         "focused": False,
+        "value": "hello",
     }
     raw["control_type"] = cdpmod._js_control_type_map(raw)
     e = cdpmod._make_element(raw)
@@ -36,6 +37,7 @@ def test_make_element_parses_raw_dict():
     assert e.bbox.w == 80 and e.bbox.h == 30
     assert e.center.x == 140 and e.center.y == 215
     assert e.parent_chain == ["form", "div"]
+    assert e.value == "hello"
     assert e.state.enabled and e.state.visible and not e.state.focused
 
 

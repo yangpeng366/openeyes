@@ -50,7 +50,7 @@ function makeEl(tag, opts) {
     innerText: opts.text || "",
     textContent: opts.text || "",
     disabled: false,
-    value: undefined,
+    value: opts.value,
     isConnected: true,
     shadowRoot: opts.shadow || null,
     parentElement: opts.parent || null,
@@ -103,6 +103,7 @@ function makeDoc(elements) {
 
 var body = makeEl("body");
 var lightButton = makeEl("button", {id: "light", text: "visible-button", interactive: true, parent: body});
+lightButton.value = "visible-value";
 var frame = makeEl("iframe", {id: "bench-frame", parent: body,
   rect: {left: 30, top: 40, width: 200, height: 100}, clientLeft: 1, clientTop: 1});
 var foreign = makeEl("iframe", {id: "foreign", parent: body,
@@ -242,3 +243,11 @@ def test_the_focus_query_reports_a_name_it_cannot_find(tmp_path):
     """A name that is nowhere stays a refusal, not a wrong element."""
     answer = _run(_focus_script("#nope"), tmp_path)
     assert answer == {"ok": False, "msg": "no element"}, answer
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_probe_reports_the_value_of_a_control(tmp_path):
+    """The DOM probe already read the value - it now reaches Element."""
+    rows = _run(_probe_script("viewport"), tmp_path)
+    assert rows[0]["value"] == "visible-value"
+    assert dom_probe.make_element(rows[0]).value == "visible-value"

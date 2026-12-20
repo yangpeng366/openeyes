@@ -186,6 +186,7 @@ def test_browser_click_go_false_resolves_without_clicking(monkeypatch):
                     "selected": False,
                 },
                 "parent_chain": [],
+                "value": "",
             },
         }
 

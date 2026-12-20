@@ -56,6 +56,7 @@ _FIELD_NAMES = (
     "interactive",
     "class_name",
     "parent_chain",
+    "value",
 )
 
 
@@ -84,6 +85,7 @@ def _state_of(element: Element) -> tuple:
         element.interactive,
         element.class_name or "",
         tuple(element.parent_chain or ()),
+        element.value or "",
     )
 
 

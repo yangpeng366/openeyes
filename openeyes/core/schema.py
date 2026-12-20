@@ -49,6 +49,8 @@ class Element:
         interactive: True if this element accepts user input.
         state: enabled / visible / focused flags.
         parent_chain: list of ancestor control_types (root -> immediate parent).
+        value: the control's current text value when the backend reads one
+            (the DOM probe reports it for inputs); empty otherwise.
     """
     backend: str
     control_type: str
@@ -62,6 +64,7 @@ class Element:
     interactive: bool = True
     state: ElementState = field(default_factory=ElementState)
     parent_chain: list[str] = field(default_factory=list)
+    value: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self)

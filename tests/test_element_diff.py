@@ -16,6 +16,7 @@ from openeyes.core.schema import BBox, Center, Element, ElementState
 def _el(name: str, x: int = 0, y: int = 0, *, ctype: str = "Button",
         automation_id: str = "", enabled: bool = True, visible: bool = True,
         focused: bool = False, class_name: str = "",
+        value: str = "",
         parent_chain: tuple[str, ...] = ("Window",)) -> Element:
     return Element(
         backend="uia",
@@ -29,6 +30,7 @@ def _el(name: str, x: int = 0, y: int = 0, *, ctype: str = "Button",
         interactive=True,
         state=ElementState(enabled=enabled, visible=visible, focused=focused),
         parent_chain=list(parent_chain),
+        value=value,
     )
 
 
@@ -74,6 +76,18 @@ def test_focus_and_enabled_are_changes_not_moves():
     fields = {change.field for change in delta.changed}
     assert fields == {"focused", "enabled"}
     assert delta.moved == ()
+
+
+def test_a_text_field_value_is_now_a_change():
+    """The blind spot element_diff named: Element had no value."""
+    delta = diff_elements(
+        [_el("金额", 0, 0, ctype="Edit", value="")],
+        [_el("金额", 0, 0, ctype="Edit", value="42")],
+    )
+
+    assert [(c.field, c.before, c.after) for c in delta.changed] == [
+        ("value", "", "42")
+    ]
 
 
 def test_an_automation_id_survives_a_relabel():
