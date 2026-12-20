@@ -143,11 +143,9 @@ The delta is bounded: `max_per_kind` caps each kind, and anything beyond is
 counted in `dropped` with `truncated` set. `to_change_events` turns the delta into
 the events the accumulator merges.
 
-What the diff cannot see today: the *value* of a text field. `Element` has no
-`value` field, so a field whose value changed looks unchanged to this diff even
-though the DOM probe already collects it and throws it away on the way into the
-element schema. Until the schema carries it, a value change is a text-level fact,
-not an element-level one.
+A text field's *value* is a change like any other: `Element.value` carries it
+(the DOM probe reads it; the other backends leave the default `""`), so a
+field whose value changed is a `value` change in the delta.
 
 
 Measure the element diff on its own:
