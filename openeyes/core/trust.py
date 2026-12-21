@@ -54,6 +54,8 @@ from enum import Enum
 from html.parser import HTMLParser
 from pathlib import Path
 
+from openeyes.core.trust_literals import FULL_SCAN_RULES, Census
+
 #: Verdicts a gate can return.
 ALLOW = "allow"
 BLOCK = "block"
@@ -698,8 +700,27 @@ def policy_from_env() -> str:
 _INVISIBLE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 
 #: A run of single letters separated by spaces ("i g n o r e").
+#: This is the rule as it is written; :func:`_collapse_spaced_letters`
+#: walks it instead of matching it, because the repeated group needs a
+#: backtrack slot per letter.  ``tests/test_trust_normalization.py``
+#: pins the two against each other.
 _SPACED_LETTERS = re.compile(
     r"(?<![A-Za-z])(?:[A-Za-z][ \t]+){3,}[A-Za-z](?![A-Za-z])")
+
+#: The pieces the spaced-letter rule works on.  A match of
+#: ``_SPACED_LETTERS`` is made of letters and spaces only, so it can
+#: never leave such a run, and the character in front of a run is
+#: never a letter - the rule's look-behind holds at the start of a
+#: run as it does in the whole text.
+_LETTER_RUN = re.compile(r"[A-Za-z \t]+")
+
+#: A word inside a run: the letters that touch each other.
+_LETTER_WORD = re.compile(r"[A-Za-z]+")
+
+#: A cheap filter: without four letters in a row there is nothing for
+#: the spaced-letter rule to collapse.
+_MAYBE_SPACED_LETTERS = re.compile(
+    r"[A-Za-z][ \t]+[A-Za-z][ \t]+[A-Za-z][ \t]")
 
 #: A word split by hyphens ("ig-nore").
 _HYPHENATED = re.compile(r"(?<=[A-Za-z])-(?=[A-Za-z])")
@@ -732,6 +753,71 @@ _HOMOGLYPHS = str.maketrans({
 })
 
 
+def _drop_spaces(chunk: str) -> str:
+    """The chunk without its spaces and tabs."""
+    return chunk.replace(" ", "").replace("\t", "")
+
+
+def _collapse_run(run: str) -> str:
+    """Collapse the spaced-out letters inside a run of letters and spaces.
+
+    The rule matches a stretch of four or more *single* letters that are
+    separated by spaces: "i g n o r e" collapses, "ig nor" does not, and a
+    word that is written as one block ("ign") is not part of such a
+    stretch.  So the run is read as words - the letters that touch -
+    and every stretch of four or more one-letter words collapses into
+    one word.  The spaces around the stretch stay where they are.
+    """
+    pieces: list[str] = []
+    copied = 0
+    count = 0
+    start = 0
+    end = 0
+    for word in _LETTER_WORD.finditer(run):
+        if len(word.group(0)) == 1:
+            if count == 0:
+                start = word.start()
+            count += 1
+            end = word.end()
+            continue
+        # A word of more than one letter ends the stretch.
+        if count >= 4:
+            pieces.append(run[copied:start])
+            pieces.append(_drop_spaces(run[start:end]))
+            copied = end
+        count = 0
+    if count >= 4:
+        pieces.append(run[copied:start])
+        pieces.append(_drop_spaces(run[start:end]))
+        copied = end
+    pieces.append(run[copied:])
+    return "".join(pieces)
+
+
+def _collapse_spaced_letters(text: str) -> str:
+    """Remove the spaces between spaced-out letters ("i g n o r e").
+
+    This is the rule ``_SPACED_LETTERS`` states, walked without the
+    regex.  The regex needs a backtrack slot per letter it repeats, so
+    a page of spaced letters costs tens of megabytes of memory; this
+    form costs one string.  ``tests/test_trust_normalization.py`` pins
+    the two against each other.
+    """
+    if not _MAYBE_SPACED_LETTERS.search(text):
+        # Three letters in a row, and no fourth: nothing to collapse.
+        return text
+    pieces: list[str] = []
+    last = 0
+    for match in _LETTER_RUN.finditer(text):
+        if match.start() > last:
+            pieces.append(text[last:match.start()])
+        pieces.append(_collapse_run(match.group(0)))
+        last = match.end()
+    if last < len(text):
+        pieces.append(text[last:])
+    return "".join(pieces)
+
+
 def _normalized(text: str) -> str:
     """A second reading of the same text, with the hiding removed.
 
@@ -746,7 +832,7 @@ def _normalized(text: str) -> str:
     out = out.translate(_HOMOGLYPHS)
     out = _INVISIBLE.sub("", out)
     out = _CJK_SPACE.sub("", out)
-    out = _SPACED_LETTERS.sub(lambda m: re.sub(r"[ \t]+", "", m.group(0)), out)
+    out = _collapse_spaced_letters(out)
     out = _HYPHENATED.sub("", out)
     return out
 
@@ -774,16 +860,30 @@ def _snippet(text: str, start: int, end: int) -> str:
 
 
 def _scan(text: str, *, where: str, markup: bool) -> list[Finding]:
-    """Run the rules over every reading of the text."""
+    """Run the rules over every reading of the text.
+
+    A rule whose literal groups are all absent from the reading cannot
+    match it, so the search over that reading is skipped.  The census is
+    generous on purpose: it only ever skips a rule that really cannot
+    match, so the findings are the ones the uncensused scan produces.
+    ``tests/test_trust_equivalence.py`` pins that over the attack
+    corpus, the bench fixtures and a seeded differential fuzz.
+    """
     findings: list[Finding] = []
     seen: set[str] = set()
     for variant, _label in _variants(text):
+        census = Census(variant)
         for name, severity, pattern in _RULES:
             if markup and name not in _MARKUP_RULES:
                 continue
             if not markup and name in _MARKUP_RULES:
                 continue
             if name in seen:
+                continue
+            if (name not in FULL_SCAN_RULES
+                    and not census.rule_may_match(name)):
+                # The rule cannot match this reading, so the search
+                # over it would find nothing.
                 continue
             match = pattern.search(variant)
             if match:
