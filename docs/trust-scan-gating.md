@@ -241,14 +241,13 @@ pwsh -NoProfile -File examples/quality-gate.ps1
 Marked here rather than claimed:
 
 * **The OCR speed-up is a proposal, not a measurement.** A read-only
-  review of the OCR path (2026-12-21, session
-  `01a2963b-2a16-7fd7-92c6-d89531903d50`) proposed ROI cropping,
-  downsampling, an always-on engine and chunked parallelism. None of it
-  has been measured on this machine, and the existing OCR tests use a
-  fake engine, so the current 3.04 s figure cannot be attributed to the
-  engine at all. The proposal is sound in shape - the measurement plan
-  (line-level precision/recall/F1, CER, p50/p95, CPU, RSS, output bytes
-  on the same screenshots) is the right one - but it is **待验证**.
+* **The OCR speed-up was measured, and the hypothesis did not hold.**
+  `docs/ocr-read-cost.md` has the numbers: on two real captures,
+  downsampling by half is 22-30 % faster but throws a third of the
+  characters away (CER 0.34/0.36), grayscale keeps the text and costs
+  time, and two tiles are 17-48 % *slower*. The lever is the engine
+  configuration (how many boxes get recognised), not the image - that is
+  the next measurement, and it is **待验证**.
 * **The UIA cache is a design, not a prototype.** `detect_elements` still
   walks the tree itself; the review in `docs/p0b-uia-cache-design.md` and
   `docs/p0b-click-revalidation-review.md` is a design with a hard rule:
