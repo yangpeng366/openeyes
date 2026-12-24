@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "openeyes"
 version = "0.2.0"
 description = "OpenEyes - AI-friendly computer-use primitives for Windows desktops"
 readme = "README.md"
-license = { text = "MIT" }
+license-files = ["LICENSE"]
+license = "LicenseRef-MITNC-1.0"
 authors = [
     { name = "yangpeng", email = "yangpeng@sobey.com" },
 ]
@@ -30,7 +31,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

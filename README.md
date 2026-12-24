@@ -3,7 +3,7 @@
 > **AI-friendly computer-use primitives for Windows desktops.**
 > Capture. Detect. Click. Let any LLM agent drive any desktop GUI.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Windows](https://img.shields.io/badge/platform-windows-lightgrey)](https://github.com/yangpeng366/openeyes)
 [![M8ven Score](https://m8ven.ai/badge/mcp/yangpeng366-openeyes-181btc)](https://m8ven.ai/mcp/yangpeng366-openeyes-181btc)
@@ -44,7 +44,7 @@ pip install openeyes
 | UiBot / APA | 录制型，对动态 UI 适应性差 |
 | pywinauto / xdotool | 纯库，无 AI 友好的 element schema |
 
-OpenEyes 把这些能力合成一个 MIT 开源、跨平台、AI 友好的统一平台。
+OpenEyes 把这些能力合成一个 MITNC-1.0 许可、跨平台、AI 友好的统一平台。
 
 ### 特性
 
@@ -111,7 +111,7 @@ JSON 里带规则名与证据。误报与漏报都拿语料量过：
 | UiBot / APA | Record/playback, weak on dynamic UIs |
 | pywinauto / xdotool | Raw libs, no AI-friendly schema |
 
-OpenEyes fuses these into one MIT-licensed, AI-friendly platform for Windows desktops.
+OpenEyes fuses these into one MITNC-1.0-licensed, AI-friendly platform for Windows desktops.
 
 ### Features
 
@@ -514,7 +514,7 @@ openeyes/
 ├── skills/openeyes/
 │   └── SKILL.md
 ├── pyproject.toml
-├── LICENSE                 # MIT
+├── LICENSE                 # MITNC-1.0
 └── README.md
 ```
 
@@ -522,4 +522,4 @@ openeyes/
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MITNC-1.0 — see [LICENSE](LICENSE).
