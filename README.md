@@ -43,6 +43,17 @@ Windows UIA and Win32 desktop commands remain Windows-only. They fail with a
 platform diagnostic instead of treating an empty Linux window list as a
 successful observation.
 
+To run the supported Linux browser and safety checks from a virtual
+environment:
+
+```bash
+python -m pip install -e ".[dev]"
+bash examples/quality-gate-linux.sh
+```
+
+The full test suite also covers Windows UIA/Win32 paths and runs in the
+Windows CI job.
+
 <a id="中文"></a>
 
 ## 中文
