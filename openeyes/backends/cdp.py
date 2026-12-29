@@ -300,14 +300,11 @@ def _profile_is_disposable(profile_dir: Path) -> bool:
     """True when profile_dir lives under the system TEMP tree (safe to scrub).
 
     Only disposable profile dirs (the default temp user-data-dir or anything
-    under %TEMP%) are ever touched by the stale-lock fallback; the live Edge
-    profile is never modified.
+    under the system temp dir) are touched by the stale-lock fallback; a live
+    browser profile is never modified.
     """
     try:
-        temp = os.environ.get("TEMP") or os.environ.get("TMP") or ""
-        if not temp:
-            return False
-        temp_root = Path(temp).resolve()
+        temp_root = Path(tempfile.gettempdir()).resolve()
         resolved = profile_dir.resolve()
         return resolved == temp_root or temp_root in resolved.parents
     except OSError:

@@ -325,6 +325,8 @@ def test_edge_exe_finds_one_of_known_paths(monkeypatch, tmp_path):
     actually installed. On machines without Edge the helper raises CDPError.
     """
     import os
+    if os.name != "nt":
+        pytest.skip("Windows Edge installation candidates only")
     paths = list(cdpmod.EDGE_CANDIDATES)
     if not any(os.path.exists(p) for p in paths):
         with pytest.raises(cdpmod.CDPError):
