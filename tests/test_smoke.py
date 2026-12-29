@@ -74,15 +74,19 @@ def test_element_state_defaults():
 
 @pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
 def test_platform_backend_resolves_or_raises(monkeypatch, platform):
-    """Backend dispatch handles unknown / unsupported platforms cleanly."""
+    """Backend dispatch selects supported platforms and rejects unsupported ones."""
     import sys
     monkeypatch.setattr(sys, "platform", platform)
-    if platform in ("darwin", "linux"):
-        from openeyes.core import windows
+    from openeyes.core import windows
+
+    if platform == "darwin":
         with pytest.raises(NotImplementedError):
             windows.list_windows()
+    elif platform == "linux":
+        from openeyes.backends import atspi
+        monkeypatch.setattr(atspi, "list_windows", lambda: [])
+        assert windows.list_windows() == []
     else:
-        from openeyes.core import windows
         wins = windows.list_windows()
         assert isinstance(wins, list)
 

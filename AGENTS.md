@@ -4,7 +4,7 @@
 
 ## 这项目是干什么的
 
-AI 友好的 Windows 桌面操作原语：`see → resolve → act`。
+AI 友好的跨平台桌面与浏览器操作原语：`see → resolve → act`。
 任何大模型 agent 通过 CLI（`eyes`）或 MCP server 驱动桌面 GUI。
 核心资产是**结构化 element schema** 与**降级链**，不是模型。
 
@@ -32,7 +32,7 @@ AI 友好的 Windows 桌面操作原语：`see → resolve → act`。
 
 - 跑 `pwsh -NoProfile -File examples\quality-gate.ps1`：ruff、UTF-8 无 BOM、MCP 契约 24 工具、pytest 全套。
   CI 跑的是同一串步骤，别只跑局部。
-- 全量测试目前 1336 passed / 8 skipped（2026-11-18 实测）；改到公共路径就把全量跑一遍。
+- 全量测试目前 1996 passed / 7 skipped（2026-12-29 Windows 实测）；改到公共路径就把全量跑一遍。
 - 真机验收用可见窗口（真实 Edge profile），不用无头。
 - 源文件 UTF-8 无 BOM（`examples/bom-sweep.py` 会扫）。
 - 提交直接推 `origin main`（单人维护，不走 PR、不 force push）。
@@ -48,7 +48,9 @@ AI 友好的 Windows 桌面操作原语：`see → resolve → act`。
 
 ## 已知边界
 
-- 只有 Windows 的 UIA 后端真正可用；macOS / Linux 在路线图上。
+- Windows 以 UIA 驱动桌面；Ubuntu GNOME 以 AT-SPI 支持窗口发现、控件读取、
+  语义激活与聚焦文本输入。Linux 坐标点击、截图、鼠标移动与快捷键尚不支持；
+  macOS AX 后端仍在路线图上。
 - 远程浏览器走 SSH 端口转发 + Host 头改写，隧道断了就是断了，不自动修。
 - vision backend 依赖外部模型权重，离线环境只到 uia / cdp 这层。
 
@@ -131,7 +133,7 @@ exit 5 + `error_code: TRUST_BLOCKED`，JSON 带规则名与片段；`--intent` �
 **本地自测怎么跑**（在仓库根，pwsh 7）：
 
 ```powershell
-pwsh -NoProfile -File examples\quality-gate.ps1            # 全量：ruff + bom-sweep + MCP 契约 + pytest（1336 passed / 8 skipped）
+pwsh -NoProfile -File examples\quality-gate.ps1            # 全量：ruff + bom-sweep + MCP 契约 + pytest（1996 passed / 7 skipped）
 pwsh -NoProfile -File examples\quality-gate.ps1 -SkipTests  # 只跑快的三项（不跑 pytest）
 pwsh -NoProfile -File examples\quality-gate.ps1 -Bench      # 再加跑浏览器能力 bench（真机可见 Edge；SKIP 不算过）
 python -m ruff check .

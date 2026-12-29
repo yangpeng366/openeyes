@@ -460,7 +460,8 @@ def test_profile_is_disposable_true_under_temp(tmp_path):
 
 
 def test_profile_is_disposable_false_outside_temp():
-    assert cdpmod._profile_is_disposable(cdpmod.Path(r"C:\Program Files\openeyes-fake-profile")) is False
+    outside_temp = cdpmod.Path(cdpmod.tempfile.gettempdir()).resolve().parent / "openeyes-fake-profile"
+    assert cdpmod._profile_is_disposable(outside_temp) is False
 
 
 def test_clear_singleton_locks_removes_only_lock_files(tmp_path):

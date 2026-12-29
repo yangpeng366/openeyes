@@ -14,11 +14,11 @@
 ├────────────────────────────────────────────────────────────────┤
 │  L4  AI Layer         Intent -> Element (LLM driven + cache)   │
 ├────────────────────────────────────────────────────────────────┤
-│  L3  Resolver         selector -> coord  (UIA / Vision / Hint)  │
+│  L3  Resolver         selector -> target (UIA / CDP / AT-SPI)   │
 ├────────────────────────────────────────────────────────────────┤
-│  L2  Perceive         capture + detect   (UIA / AX / AT-SPI)    │
+│  L2  Perceive         observe + detect   (UIA / AX / AT-SPI)    │
 ├────────────────────────────────────────────────────────────────┤
-│  L1  Actuate          mouse / key / drag (Win32 / CG / XTest)   │
+│  L1  Actuate          semantic / pointer / key (UIA / AT-SPI)   │
 ├────────────────────────────────────────────────────────────────┤
 │  L0  Platform         Windows / macOS / Linux                  │
 └────────────────────────────────────────────────────────────────┘
@@ -39,11 +39,15 @@ agent(intent="click the Submit button")
         |                                [Backend.detect()] --> [Element, ...]
         |
         v
-[Actuator.click(element)] --> mouse_event(bbox.center)
+[Actuator.activate(element)] --> backend-specific action
         |
         v
 [Audit.log(screenshot_before, screenshot_after, decision)]
 ```
+
+AT-SPI activation calls the accessible control action directly, and text entry
+targets the focused editable control. This Linux subset does not capture screens
+or synthesize pointer and keyboard input.
 
 ## Element schema (AI-friendly JSON)
 
@@ -80,14 +84,18 @@ Built-in backends:
 - `lightpanda` (headless Chromium via CDP, free, no ML) — production-ready
 - `vision` (screen parsing, OmniParser v2 compatible) — available in v0.2.0
 - `ax` (macOS, free, no ML) — planned v0.3.0
-- `atspi` (Linux, free, no ML) — planned v0.3.0
+- `atspi` (Linux, free, no ML) — Ubuntu GNOME window discovery, accessible
+  control detection, semantic activation, and focused text entry; live-verified
+  on Ubuntu 24.04.5. Coordinate clicks, screenshots, pointer movement, and
+  keyboard shortcuts are not supported by this backend.
 - `vision-florence` (any, CPU ok) — planned v0.2.1
 
 ## Roadmap
 
 - [x] **v0.1.0** — MVP: UIA capture/detect/click + CLI + MCP + 飞书 first showcase
 - [x] **v0.2.0** — Vision backend (OmniParser v2) + structured-first degradation chain
-- [ ] **v0.3.0** — macOS (AXUIElement) + Linux (AT-SPI)
+- [x] Linux desktop subset — AT-SPI semantic discovery and actions on Ubuntu GNOME
+- [ ] **v0.3.0** — macOS (AXUIElement)
 - [ ] **v0.4.0** — Vimium-style letter hint overlay
 - [ ] **v0.5.0** — LLM intent resolver
 - [ ] **v0.6.0** — Audit log + replay

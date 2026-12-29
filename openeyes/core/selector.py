@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -17,11 +18,19 @@ def detect_elements(hwnd: int, *, restore: bool = False,
     window is minimized. Pass ``restore=True`` to call ShowWindow(SW_RESTORE)
     first.
     """
+    if sys.platform.startswith("win"):
+        require_windows("UIA element detection")
+        from openeyes.backends import uia as backend
+        if max_depth is None:
+            max_depth = backend.DEFAULT_MAX_DEPTH
+        return backend.detect_elements(
+            hwnd, restore=restore, max_depth=max_depth)
+    if sys.platform.startswith("linux"):
+        from openeyes.backends import atspi as backend
+        return backend.detect_elements(
+            hwnd, restore=restore, max_depth=max_depth or 12)
     require_windows("UIA element detection")
-    from openeyes.backends import uia as backend
-    if max_depth is None:
-        max_depth = backend.DEFAULT_MAX_DEPTH
-    return backend.detect_elements(hwnd, restore=restore, max_depth=max_depth)
+    raise AssertionError("unreachable")
 
 
 def find_elements(elements: list[Element], *,
@@ -97,6 +106,10 @@ def _element_from_wrapper(hwnd: int, wrapper: Any) -> Element:
 def selector_guard(hwnd: int, expected: Element, *, live: Any | None = None,
                    max_depth: int | None = None) -> dict[str, Any]:
     """Re-observe a selector and reject ambiguity, disappearance or rebinding."""
+    if expected.backend == "atspi":
+        from openeyes.backends import atspi
+        return atspi.selector_guard(hwnd, expected, live=live)
+
     from openeyes.agent.errors import OBSERVATION_UNAVAILABLE, TARGET_CHANGED
 
     try:
@@ -235,7 +248,7 @@ def click_by_selector(hwnd: int, *, name_contains: str | None = None,
                 None if target.automation_id or regex else name_contains),
             name_regex=None if target.automation_id else regex,
             control_type=target.control_type or None,
-            method="pixel",
+            method="invoke" if target.backend == "atspi" else "pixel",
             dry_run=False,
             button=button,
             double=double,
@@ -276,6 +289,14 @@ def click_element(hwnd: int, *, name_contains: str | None = None,
     given, the rungs that reach for the user's pointer are paid for from
     it; without one, nothing is gated.
     """
+    if sys.platform.startswith("linux"):
+        from openeyes.backends import atspi as backend
+        return backend.click_element(
+            hwnd, automation_id=automation_id, name_regex=name_regex,
+            name_contains=name_contains, control_type=control_type,
+            method=method, dry_run=dry_run, button=button, double=double,
+            expected=expected, verify=verify,
+        )
     from openeyes.backends import uia as backend
     if expected is not None and verify is None:
         verify = _make_verify(hwnd, expected)

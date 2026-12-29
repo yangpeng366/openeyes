@@ -1,7 +1,4 @@
-"""Cross-platform mouse / keyboard input facade.
-
-Default impl is Windows (Win32). macOS / Linux implementations planned.
-"""
+"""Cross-platform mouse / keyboard input facade."""
 from __future__ import annotations
 
 import sys
@@ -14,7 +11,7 @@ def _backend():
     elif sys.platform == "darwin":
         from openeyes.actuators import cg as backend  # type: ignore
     elif sys.platform.startswith("linux"):
-        from openeyes.actuators import xtest as backend  # type: ignore
+        from openeyes.actuators import atspi as backend
     else:
         raise NotImplementedError(f"unsupported platform: {sys.platform}")
     return backend

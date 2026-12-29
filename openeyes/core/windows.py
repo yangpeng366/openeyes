@@ -60,11 +60,8 @@ def _platform_backend():
         except ImportError as exc:
             raise NotImplementedError("macOS AX backend not yet implemented") from exc
     if sys.platform.startswith("linux"):
-        try:
-            from openeyes.backends import atspi as atspi_backend  # type: ignore
-            return atspi_backend
-        except ImportError as exc:
-            raise NotImplementedError("Linux AT-SPI backend not yet implemented") from exc
+        from openeyes.backends import atspi as atspi_backend
+        return atspi_backend
     raise UnsupportedPlatform(
         f"window enumeration is not implemented for {sys.platform}"
     )

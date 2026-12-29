@@ -17,6 +17,7 @@ tests=(
   tests/test_dom_probe_frames.py
   tests/test_dom_probe_shadow.py
   tests/test_mcp_bidi.py
+  tests/test_atspi_backend.py
   tests/test_trust.py
   tests/test_trust_equivalence.py
   tests/test_trust_normalization.py

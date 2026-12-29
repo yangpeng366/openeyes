@@ -1180,6 +1180,13 @@ def tap(window: int, x: int | None, y: int | None,
     raw = x is not None or y is not None
     if raw and (x is None or y is None):
         raise click.UsageError("--x and --y must be supplied together")
+    if raw and not sys.platform.startswith("win"):
+        emit_error(
+            "absolute screen-coordinate clicks are not supported on this "
+            "platform; use an accessible element selector",
+            code=4, error_code="UNSUPPORTED_PLATFORM",
+        )
+        return
     if raw and method in ("invoke", "message", "foreground"):
         raise click.UsageError(
             f"--method {method} needs a selector target, not raw coordinates")
@@ -1231,7 +1238,7 @@ def tap(window: int, x: int | None, y: int | None,
             )
             return
         target = matches[0]
-        if target.backend != "uia":
+        if target.backend not in {"uia", "atspi"}:
             from openeyes.core.coords import UnknownCoordinateSpace
             emit_error(
                 str(UnknownCoordinateSpace(
@@ -1315,6 +1322,54 @@ def tap(window: int, x: int | None, y: int | None,
                     + "; ".join(live_decision.reasons),
                 )
             return checked
+
+        if target.backend == "atspi":
+            if method not in ("auto", "invoke") or button != "left" or double:
+                raise click.UsageError(
+                    "Linux AT-SPI selectors support a single left activation "
+                    "with --method auto or invoke"
+                )
+            from openeyes.core.selector import click_element
+
+            report = click_element(
+                window,
+                automation_id=target.automation_id or None,
+                name_contains=None if target.automation_id else target.name,
+                control_type=target.control_type or None,
+                method=method,
+                dry_run=False,
+                button=button,
+                double=double,
+                expected=target,
+                verify=verify_live,
+            )
+            if not report.get("ok"):
+                emit_error(
+                    report.get("error") or "the AT-SPI action was refused",
+                    code=5,
+                    hwnd=window,
+                    error_code=report.get("error_code"),
+                    method=report.get("method"),
+                )
+                return
+            payload = {
+                "ok": True,
+                "clicked": True,
+                "dry_run": False,
+                "center": {"x": target.center.x, "y": target.center.y},
+                "description": desc,
+                "target": target.to_dict(),
+                "method": report.get("method"),
+                "physical_input": False,
+                "focus_stolen": False,
+                "cursor_moved": False,
+                "trust": decision.to_dict() if decision else None,
+            }
+            if as_json or wants_json():
+                emit_json(payload)
+            else:
+                click.echo(f"activated {desc} (AT-SPI)")
+            return
 
         _click_by_ladder(
             window, target, desc, method, budget, as_json,
