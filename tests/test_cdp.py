@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 import pytest
 
@@ -103,6 +104,33 @@ def test_scan_dom_returns_empty_on_non_list():
 # ---------------------------------------------------------------------------
 # list_tabs / connect (HTTP + WebSocket discovery)
 # ---------------------------------------------------------------------------
+
+def test_http_get_json_leaves_host_header_to_url():
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = b"[]"
+    with patch.object(cdpmod.urllib.request, "urlopen", return_value=response) as open_url:
+        assert cdpmod._http_get_json("http://127.0.0.1:9222/json/list") == []
+    request = open_url.call_args.args[0]
+    assert request.get_header("Host") is None
+
+
+def test_list_targets_uses_chromium_json_list_endpoint_first():
+    pages = [{"type": "page", "id": "1", "url": "about:blank"}]
+    with patch.object(cdpmod, "_http_get_json", return_value=pages) as get_json:
+        assert cdpmod.list_targets(9222) == pages
+    get_json.assert_called_once_with("http://127.0.0.1:9222/json/list")
+
+
+def test_list_targets_falls_back_when_json_list_is_not_supported():
+    pages = [{"type": "page", "id": "1", "url": "about:blank"}]
+    missing = HTTPError("http://127.0.0.1:9222/json/list", 404, "not found", {}, None)
+    with patch.object(cdpmod, "_http_get_json", side_effect=[missing, pages]) as get_json:
+        assert cdpmod.list_targets(9222) == pages
+    assert [call.args[0] for call in get_json.call_args_list] == [
+        "http://127.0.0.1:9222/json/list",
+        "http://127.0.0.1:9222/json",
+    ]
+
 
 def test_list_tabs_filters_service_workers():
     pages = [

@@ -139,7 +139,7 @@ OpenEyes fuses these into one MITNC-1.0-licensed, AI-friendly platform for Windo
 - **Structured first** — a `uia -> cdp -> vision` degradation chain: prefer the accessibility tree or the DOM, treat pixels as the last resort
 - **Parsing-style vision backend** — OmniParser v2 compatible; the screen is parsed into structured elements before anything decides, never raw coordinate clicking
 - **Scene text tier** — `eyes scene` reads a window as a list of named elements (accessibility tree → OCR → OpenCV contours), so an agent that cannot look at a picture still knows what is on screen and where; `PrintWindow` reads the window itself even when something covers it
-- **Windows first** — the Windows (pywinauto/UIA) backend is the one that works today; macOS and Linux are on the roadmap, not in the box
+- **Cross-platform boundary** — Windows supports native desktop automation through UIA/Win32; Linux and macOS support the trust gate and Chromium-family browser automation through CDP. Native Linux AT-SPI and macOS accessibility backends remain on the roadmap.
 - **Remote browser** — drive a Firefox on another machine through an SSH forward (WebDriver BiDi); the tunnel and the Host header are handled for you
 - **Session recovery** — `recover_session` chases a dropped session (detect -> start the process -> reconnect -> settle) inside one budget (20 s by default) and reports the seconds it took, so the promise can be asserted instead of hoped for
 
@@ -251,7 +251,7 @@ python examples\feishu_first_test.py --dry-run
 ├────────────────────────────────────────────────────────────────┤
 │  L1  Actuate          mouse / key / drag  (Win32 / CG / XTest)  │
 ├────────────────────────────────────────────────────────────────┤
-│  L0  Platform         Windows (UIA) - macOS/Linux planned       │
+│  L0  Platform         Windows UIA + Linux/macOS browser CDP     │
 └────────────────────────────────────────────────────────────────┘
 ```
 

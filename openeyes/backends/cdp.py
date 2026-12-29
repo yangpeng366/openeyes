@@ -19,6 +19,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 
 import websocket
 
@@ -139,7 +140,7 @@ def _edge_exe() -> str:
 
 
 def _http_get_json(url: str, timeout: float = 5.0) -> Any:
-    req = urllib.request.Request(url, headers={"Host": "127.0.0.1"})
+    req = urllib.request.Request(url)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read().decode("utf-8", errors="replace")
         if not raw.strip():
@@ -199,7 +200,17 @@ class CDPConnection:
 
 
 def list_targets(port: int = CDP_DEFAULT_PORT):
-    return _http_get_json("http://" + CDP_LOCALHOST + ":" + str(port) + "/json") or []
+    base_url = "http://" + CDP_LOCALHOST + ":" + str(port)
+    for path in ("/json/list", "/json"):
+        try:
+            targets = _http_get_json(base_url + path)
+        except HTTPError as exc:
+            if exc.code in {404, 405}:
+                continue
+            raise
+        if isinstance(targets, list) and targets:
+            return targets
+    return []
 
 
 def list_tabs(port: int = CDP_DEFAULT_PORT):
