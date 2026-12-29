@@ -13,8 +13,8 @@ import sys
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32",
-                                reason="Win32 keyboard layout only")
+if sys.platform != "win32":
+    pytest.skip("Win32 keyboard layout only", allow_module_level=True)
 
 from openeyes.actuators import win32 as w  # noqa: E402
 from openeyes.actuators.win32 import _vk_for_char  # noqa: E402

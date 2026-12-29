@@ -9,10 +9,16 @@ say what the rules are without needing a real window.
 """
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
-from openeyes.agent.profile import FocusBudget
-from openeyes.backends import uia
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("UIA backend is Windows-only", allow_module_level=True)
+
+from openeyes.agent.profile import FocusBudget  # noqa: E402
+from openeyes.backends import uia  # noqa: E402
 
 
 class _Wrapper:

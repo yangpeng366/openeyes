@@ -11,8 +11,15 @@ be able to ask for a shallower or deeper walk.
 """
 from __future__ import annotations
 
-from openeyes.backends import uia
-from openeyes.core import selector
+import sys
+
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("UIA backend is Windows-only", allow_module_level=True)
+
+from openeyes.backends import uia  # noqa: E402
+from openeyes.core import selector  # noqa: E402
 
 
 def test_default_depth_reaches_a_web_surface():
