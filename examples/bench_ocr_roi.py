@@ -1,44 +1,35 @@
-"""Measure the OCR path: what a cheaper image costs in recognition.
+"""Measure what a cheaper OCR image costs, against gold or the default.
 
-The scene-text pipeline reads a window capture with OCR.  On a 2258x1357
-page that is about three seconds, and the obvious ways to make it cheaper
-- crop to the region of interest, downsample, split the image into tiles
-that can be read in parallel - all trade recognition for speed.  A speed
-number without the recognition number is not a result, so this script
-reports both.
+For every image the script reads:
 
-For every image it reads:
+* ``full``    - the whole image in RGB, through the shipped OCR adapter;
+* ``scale75`` / ``scale50`` - Lanczos downsampling;
+* ``gray``    - grayscale converted back to three-channel RGB;
+* ``tiles2``  - two serial half-height tiles, with coordinates restored.
 
-* ``full``    - the whole image, the way the pipeline reads it today;
-* ``scale50`` - the image downsampled by half;
-* ``tiles2``  - the image cut into two halves that are read separately.
-
-The lines of a variant are compared with the lines of ``full``: a line
-counts as found when its normalised text appears in the other reading.
-The report gives precision, recall, F1, an edit-distance based CER, the
-p50/p95 latency, the CPU time, the peak resident memory and the size of
-the text the variant produced.
+With ``--gold-file`` the report contains recognition precision/recall/F1 and
+Levenshtein CER. Without it the report contains only agreement to ``full``;
+that is not recognition accuracy. Empty OCR lines are discarded before both
+metrics.
 
 Run from the repository root:
 
-    python examples/bench_ocr_roi.py --image <png> --image <png> --runs 9
+    python examples/bench_ocr_roi.py --image page.png --runs 9
+    python examples/bench_ocr_roi.py --image page.png --gold-file gold.txt
 
-The numbers are local measurements on the given images.  They are not an
-end-to-end scene-reading score: the scene pipeline also spends time on
-the accessibility tree and on the contours.
+The tile split is intentionally a hard midpoint in this experiment. A line
+that crosses the cut is information loss, and the gold score should expose it
+rather than hide it. This script does not claim an end-to-end scene score.
 """
 from __future__ import annotations
 
 import argparse
-import difflib
 import json
-import math
-import re
-import statistics
 import sys
-import threading
-import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -47,76 +38,27 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from examples.ocr_bench_common import (  # noqa: E402
+    canonical_line,
+    measure_call,
+    text_score,
+)
 from openeyes.backends.ocr import read_text  # noqa: E402
 
-try:
-    import psutil
-except ImportError:  # pragma: no cover - optional
-    psutil = None
-
-#: What counts as the same line on both sides of the comparison.
-_NOISE = re.compile(r"[^0-9a-z\u4e00-\u9fff]+")
+Variant = Callable[[Image.Image], list[dict[str, Any]]]
 
 
-def _normalize(text: str) -> str:
-    return _NOISE.sub("", text.lower())
+def _read(image: Image.Image) -> list[dict[str, Any]]:
+    return read_text(np.asarray(image.convert("RGB")))
 
 
-def _lines(items: list[dict]) -> list[str]:
-    return [_normalize(item.get("text", "")) for item in items]
-
-
-def _score(baseline: list[str], variant: list[str]) -> dict:
-    """Line-level precision/recall/F1 and an edit-distance CER."""
-    remaining = list(baseline)
-    matched = 0
-    for line in variant:
-        if line and line in remaining:
-            remaining.remove(line)
-            matched += 1
-    found = matched
-    missed = len(baseline) - matched
-    extra = len(variant) - matched
-    precision = found / len(variant) if variant else 1.0
-    recall = found / len(baseline) if baseline else 1.0
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if (precision + recall)
-        else 0.0
-    )
-    left = "".join(baseline)
-    right = "".join(variant)
-    edits = 0
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
-        None, left, right, autojunk=False
-    ).get_opcodes():
-        if tag != "equal":
-            edits += max(i2 - i1, j2 - j1)
-    return {
-        "baseline_lines": len(baseline),
-        "variant_lines": len(variant),
-        "found": found,
-        "missed": missed,
-        "extra": extra,
-        "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "f1": round(f1, 4),
-        "cer": round(edits / len(left), 4) if left else 0.0,
-        "text_bytes": len(right.encode("utf-8")),
-    }
-
-
-def _variant_full(image: Image.Image) -> list[dict]:
-    return read_text(np.asarray(image))
-
-
-def _variant_scale(image: Image.Image, factor: float) -> list[dict]:
+def _scale(image: Image.Image, factor: float) -> list[dict[str, Any]]:
     width, height = image.size
     small = image.resize(
         (max(1, int(width * factor)), max(1, int(height * factor))),
-        Image.LANCZOS,
+        Image.Resampling.LANCZOS,
     )
-    items = read_text(np.asarray(small))
+    items = _read(small)
     for item in items:
         box = [
             [int(x / factor), int(y / factor)] for x, y in item.get("box", [])
@@ -131,18 +73,16 @@ def _variant_scale(image: Image.Image, factor: float) -> list[dict]:
     return items
 
 
-def _variant_tiles(image: Image.Image, count: int) -> list[dict]:
+def _tiles(image: Image.Image, count: int) -> list[dict[str, Any]]:
     width, height = image.size
     step = height // count
-    items: list[dict] = []
+    items: list[dict[str, Any]] = []
     for index in range(count):
         top = index * step
         bottom = height if index == count - 1 else (index + 1) * step
         tile = image.crop((0, top, width, bottom))
-        for item in read_text(np.asarray(tile)):
-            box = [
-                [x, y + top] for x, y in item.get("box", [])
-            ]
+        for item in _read(tile):
+            box = [[x, y + top] for x, y in item.get("box", [])]
             item["box"] = box
             if item.get("bbox"):
                 x, y, w, h = item["bbox"]
@@ -151,81 +91,29 @@ def _variant_tiles(image: Image.Image, count: int) -> list[dict]:
     return items
 
 
-VARIANTS = {
-    "full": lambda image: _variant_full(image),
-    "scale75": lambda image: _variant_scale(image, 0.75),
-    "scale50": lambda image: _variant_scale(image, 0.5),
-    "gray": lambda image: read_text(
-        np.asarray(image.convert("L").convert("RGB"))
-    ),
-    "tiles2": lambda image: _variant_tiles(image, 2),
+VARIANTS: dict[str, Variant] = {
+    "full": _read,
+    "scale75": lambda image: _scale(image, 0.75),
+    "scale50": lambda image: _scale(image, 0.50),
+    "gray": lambda image: _read(image.convert("L").convert("RGB")),
+    "tiles2": lambda image: _tiles(image, 2),
 }
 
 
-def _p95(samples: list[float]) -> float:
-    ordered = sorted(samples)
-    rank = math.ceil(0.95 * len(ordered))
-    return ordered[rank - 1]
-
-
-class _MemoryWatcher:
-    """The resident memory high-water mark of this process."""
-
-    def __init__(self) -> None:
-        self.peak = 0
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._process = psutil.Process() if psutil else None
-
-    def __enter__(self) -> _MemoryWatcher:
-        if self._process is not None:
-            self._thread = threading.Thread(target=self._watch, daemon=True)
-            self._thread.start()
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2)
-
-    def _watch(self) -> None:
-        assert self._process is not None
-        while not self._stop.is_set():
-            try:
-                rss = self._process.memory_info().rss
-            except Exception:  # pragma: no cover - defensive
-                return
-            self.peak = max(self.peak, rss)
-            self._stop.wait(0.02)
-
-
-def _measure(variant, image: Image.Image, runs: int) -> dict:
-    variant(image)  # warm the engine up
-    samples = []
-    cpu = []
-    texts: list[list[str]] = []
-    with _MemoryWatcher() as watcher:
-        for _ in range(runs):
-            started = time.perf_counter()
-            started_cpu = time.process_time()
-            items = variant(image)
-            samples.append((time.perf_counter() - started) * 1000)
-            cpu.append((time.process_time() - started_cpu) * 1000)
-            texts.append(_lines(items))
-    return {
-        "runs": runs,
-        "p50_ms": round(statistics.median(samples), 1),
-        "p95_ms": round(_p95(samples), 1),
-        "cpu_p50_ms": round(statistics.median(cpu), 1),
-        "peak_rss_mib": round(watcher.peak / (1024 * 1024), 1),
-        "lines": texts[0],
-    }
+def _gold_lines(path: Path | None) -> list[str] | None:
+    if path is None:
+        return None
+    lines = [canonical_line(line) for line in path.read_text(
+        encoding="utf-8").splitlines()]
+    return [line for line in lines if line]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", action="append", default=[],
-                        help="a PNG to read; repeatable")
+                        help="an image to read; repeatable")
+    parser.add_argument("--gold-file", type=Path,
+                        help="UTF-8 expected text, one logical OCR line per line")
     parser.add_argument("--runs", type=int, default=9)
     args = parser.parse_args()
     if not args.image:
@@ -233,26 +121,42 @@ def main() -> int:
     if args.runs < 9:
         parser.error("--runs must be at least 9")
 
-    report = {
+    gold_lines = _gold_lines(args.gold_file)
+    report: dict[str, Any] = {
         "purpose": (
-            "local OCR variant comparison on given images; "
-            "not an end-to-end scene-reading score"
+            "local OCR image-variant comparison; agreement to full is not "
+            "recognition accuracy"
         ),
+        "runs": args.runs,
+        "gold_file": str(args.gold_file) if args.gold_file else None,
+        "reference_kind": "independent_gold" if gold_lines is not None
+        else "full_image_agreement",
+        "rss_scope": "process-level, not isolated per variant",
+        "tile_boundary_risk": "hard midpoint; lines crossing it can be lost",
         "cases": {},
     }
-    for path_text in args.image:
-        path = Path(path_text)
-        image = Image.open(path).convert("RGB")
-        case = {"size": [image.size[0], image.size[1]], "variants": {}}
+
+    for image_text in args.image:
+        path = Path(image_text)
+        with Image.open(path) as opened:
+            image = opened.convert("RGB")
+        case: dict[str, Any] = {
+            "size": [image.width, image.height],
+            "variants": {},
+        }
         baseline_lines: list[str] | None = None
         for name, variant in VARIANTS.items():
-            measured = _measure(variant, image, args.runs)
+            measured = measure_call(partial(variant, image), args.runs)
             lines = measured.pop("lines")
-            if baseline_lines is None:
+            if name == "full":
                 baseline_lines = lines
-                measured["vs_full"] = {"reference": "full"}
-            else:
-                measured["vs_full"] = _score(baseline_lines, lines)
+            if gold_lines is not None:
+                score = text_score(gold_lines, lines)
+                score["cer"] = score.pop("edit_rate")
+                measured["recognition"] = score
+            elif baseline_lines is not None:
+                measured["agreement_to_default"] = text_score(
+                    baseline_lines, lines)
             case["variants"][name] = measured
         report["cases"][path.name] = case
 

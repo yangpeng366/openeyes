@@ -19,11 +19,12 @@ identity - so it is never exposed on a routable address.
 
 from __future__ import annotations
 
-import os
 import socket
 import subprocess
 import time
 from dataclasses import dataclass, field
+
+from openeyes.core.spawn import no_window_kwargs
 
 __all__ = ["SshTunnel", "TunnelError", "build_ssh_command", "port_is_open"]
 
@@ -123,14 +124,15 @@ class SshTunnel:
             return self
 
         cmd = self.build_command()
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
             self.process = subprocess.Popen(
                 cmd,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                creationflags=creationflags,
+                # ssh is a console program: left to itself it would open a
+                # console of its own and take the foreground from the user
+                **no_window_kwargs(),
             )
         except OSError as exc:
             raise TunnelError(f"cannot start {cmd[0]!r}: {exc}") from exc

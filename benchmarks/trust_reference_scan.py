@@ -28,6 +28,7 @@ from openeyes.core.trust import (  # noqa: E402
     _RULES,
     SEVERITY_HIGH,
     Finding,
+    _is_credential_safety_advice,
     _snippet,
     _variants,
 )
@@ -49,6 +50,11 @@ def reference_scan(
                 continue
             match = pattern.search(variant)
             if match:
+                if (
+                    name == "credential_request"
+                    and _is_credential_safety_advice(variant)
+                ):
+                    continue
                 seen.add(name)
                 findings.append(
                     Finding(

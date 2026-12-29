@@ -141,13 +141,37 @@ def test_click_focus_guard_aborts_when_focus_fails(monkeypatch):
 
     from click.testing import CliRunner
 
+    import openeyes.cli.main as cli_main
+    from openeyes import BBox, Center, Element
     from openeyes.cli.main import cli
 
-    fake_module = types.SimpleNamespace(focus_window=lambda hwnd: False)
-    monkeypatch.setattr(sys.modules["openeyes.actuators"], "win32", fake_module)
+    # The invented hwnd has no real UIA tree, so make the pre-click
+    # observation deterministic: one benign element gives the trust gate
+    # something to read and lets the flow reach the focus guard.
+    elem = Element(
+        backend="uia", control_type="Button", name="OK",
+        bbox=BBox(0, 0, 10, 10), center=Center(5, 5),
+    )
+    monkeypatch.setattr(cli_main, "detect_elements", lambda *a, **k: [elem])
+
+    # tap() imports focus_window lazily from this module; force the
+    # foreground-verification failure the guard is meant to catch.
+    fake_win32 = types.ModuleType("openeyes.actuators.win32")
+    fake_win32.focus_window = lambda hwnd: False
+    monkeypatch.setitem(sys.modules, "openeyes.actuators.win32", fake_win32)
+
+    # Any click attempt is a failure: the guard must stop before delivery.
+    clicks = []
+    monkeypatch.setattr(
+        cli_main, "click_xy",
+        lambda *a, **k: clicks.append((a, k)) or True,
+    )
+
     result = CliRunner().invoke(cli, [
         "click", "--window", "123", "--x", "1", "--y", "1",
         "--focus-titlebar", "--go",
     ])
     assert result.exit_code == 4
-    assert "focus guard" in result.output
+    assert "not foreground" in result.output
+    assert "click not sent" in result.output
+    assert clicks == []

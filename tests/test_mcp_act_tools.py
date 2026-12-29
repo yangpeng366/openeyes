@@ -80,6 +80,54 @@ def test_click_by_id_reports_a_missing_control(monkeypatch):
     assert result["error"]
 
 
+def test_click_by_id_refuses_duplicate_ids_before_calling_backend(monkeypatch):
+    target = _mk("Keep", "Keep")
+    _stub_elements(monkeypatch, [target, target])
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("ambiguous ids must not reach the backend")),
+    )
+
+    result = _call("click_by_id", {
+        "hwnd": 42, "automation_id": "Keep", "dry_run": False,
+    })
+
+    assert result["ok"] is False
+    assert result["error_code"] == "TARGET_CHANGED"
+    assert "matches=2" in result["error"]
+
+
+def test_click_by_id_revalidates_the_target_before_acting(monkeypatch):
+    target = _mk("Keep", "Keep")
+    _stub_elements(monkeypatch, [target])
+    checked = []
+
+    monkeypatch.setattr(
+        "openeyes.core.selector.selector_guard",
+        lambda hwnd, expected, *, live: checked.append(
+            (hwnd, expected, live)) or {
+                "ok": True, "target": expected, "elements": [expected],
+            },
+    )
+
+    def fake_click(hwnd, **kwargs):
+        assert kwargs["expected"] is target
+        assert kwargs["verify"] is not None
+        assert kwargs["verify"](object())["ok"] is True
+        return {"ok": True, "method": "invoke", "automation_id": "Keep"}
+
+    monkeypatch.setattr("openeyes.core.selector.click_element", fake_click)
+
+    result = _call("click_by_id", {
+        "hwnd": 42, "automation_id": "Keep", "dry_run": False,
+    })
+
+    assert result["ok"] is True
+    assert len(checked) == 1
+    assert checked[0][0:2] == (42, target)
+
+
 # --------------------------------------------------------- act_and_verify
 def test_act_and_verify_reports_a_miss_when_nothing_changed(monkeypatch):
     """A delivered click that changed nothing is a miss, never a success."""
@@ -109,6 +157,61 @@ def test_act_and_verify_reports_a_miss_when_nothing_changed(monkeypatch):
     assert result["ok"] is False
     assert result["attempts"] == 2
     assert len(clicked) == 2
+
+
+def test_act_and_verify_requires_one_target_before_acting(monkeypatch):
+    target = _mk("Keep", "Keep")
+    _stub_elements(monkeypatch, [target, target])
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("ambiguous targets must not act")),
+    )
+
+    result = _call("act_and_verify", {
+        "hwnd": 42,
+        "automation_id": "Keep",
+        "expect": {"element_appears": {"automation_id": "Done"}},
+        "dry_run": False,
+    })
+
+    assert result["ok"] is False
+    assert result["attempts"] == 0
+    assert result["error_code"] == "TARGET_CHANGED"
+    assert "matches=2" in result["error"]
+
+
+def test_act_and_verify_does_not_retry_an_unconfirmed_click(monkeypatch):
+    _stub_elements(monkeypatch, [_mk("Send", "Send")])
+    calls = []
+
+    def fake_click(_hwnd, **kwargs):
+        calls.append(kwargs)
+        return {
+            "ok": False,
+            "method": kwargs["method"],
+            "error_code": "INPUT_UNCONFIRMED",
+            "error": "the button event may already have been sent",
+        }
+
+    monkeypatch.setattr("openeyes.core.selector.click_element", fake_click)
+
+    result = _call("act_and_verify", {
+        "hwnd": 42,
+        "automation_id": "Send",
+        "name_regex": "Send",
+        "expect": {"element_appears": {"automation_id": "Done"}},
+        "retries": 3,
+        "timeout": 0,
+        "interval": 0,
+        "budget": 1,
+        "dry_run": False,
+    })
+
+    assert result["ok"] is False
+    assert result["attempts"] == 1
+    assert result["result"]["error_code"] == "INPUT_UNCONFIRMED"
+    assert len(calls) == 1
 
 
 def test_act_and_verify_succeeds_when_the_state_is_observed(monkeypatch):
@@ -237,11 +340,8 @@ def test_act_and_verify_rejects_an_empty_expectation(monkeypatch):
     _stub_elements(monkeypatch, [])
     monkeypatch.setattr(
         "openeyes.core.selector.click_element",
-        lambda hwnd, **kwargs: {
-            "ok": True, "method": "invoke", "name": "x",
-            "automation_id": "", "control_type": "Button",
-            "center": (50, 15), "landed": None, "error": None,
-        },
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("an empty expectation must not actuate")),
     )
 
     result = _call("act_and_verify", {
@@ -322,6 +422,31 @@ def test_browser_click_with_a_stale_hint_refuses_to_click_the_first_element(
 
 
 # ------------------------------------------------- the ladder and its budget
+def test_mcp_raw_click_refused_by_pointer_movement_is_unavailable(monkeypatch):
+    monkeypatch.setattr("openeyes.mcp.server.click_xy", lambda *a, **k: False)
+
+    result = _call("click", {
+        "x": 10, "y": 20, "dry_run": False,
+    })
+
+    assert result["clicked"] is False
+    assert result["error_code"] == "INPUT_UNAVAILABLE"
+
+
+def test_mcp_raw_click_exception_is_unconfirmed(monkeypatch):
+    monkeypatch.setattr(
+        "openeyes.mcp.server.click_xy",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("mouse_event failed")),
+    )
+
+    result = _call("click", {
+        "x": 10, "y": 20, "dry_run": False,
+    })
+
+    assert result["clicked"] is False
+    assert result["error_code"] == "INPUT_UNCONFIRMED"
+
+
 def test_click_selector_uses_the_ladder_and_never_aims_the_pointer(monkeypatch):
     """A selector click asks the control to act; the mouse stays put."""
     _stub_elements(monkeypatch, [_mk("Submit")])
@@ -366,6 +491,33 @@ def test_click_reports_the_budget_refusal_instead_of_clicking(monkeypatch):
 
     assert result["clicked"] is False
     assert result["error_code"] == "BACKGROUND_UNAVAILABLE"
+
+
+def test_mcp_selector_forwards_gesture_and_keeps_absolute_center(monkeypatch):
+    _stub_elements(monkeypatch, [_mk("Submit")])
+    seen = {}
+
+    def fake_click(hwnd, **kwargs):
+        seen.update(kwargs)
+        return {
+            "ok": True, "method": "pixel", "name": "Submit",
+            "automation_id": "", "control_type": "Button",
+            "center": (310, 220), "local_center": (10, 20),
+            "screen_point": (310, 220),
+            "physical_input": True, "focus_stolen": False,
+        }
+
+    monkeypatch.setattr("openeyes.core.selector.click_element", fake_click)
+    result = _call("click", {
+        "hwnd": 42, "name_contains": "Submit", "button": "right",
+        "double": True, "dry_run": False,
+    })
+
+    assert seen["button"] == "right"
+    assert seen["double"] is True
+    assert result["center"] == [310, 220]
+    assert result["local_center"] == [10, 20]
+    assert result["screen_point"] == [310, 220]
 
 
 def _retry_probe(monkeypatch):

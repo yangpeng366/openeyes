@@ -30,17 +30,22 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 
 from openeyes import __version__
+from openeyes.agent.errors import INPUT_UNAVAILABLE, INPUT_UNCONFIRMED
 from openeyes.cli.output import emit_error, emit_json, render_table, wants_json
+from openeyes.cli.trust_command import trust as trust_command
 from openeyes.core.actuator import click_xy, send_hotkey, type_text
 from openeyes.core.capture import capture_screen, capture_window
-from openeyes.core.coords import to_screen_point
 from openeyes.core.focus import focus_window_checked
-from openeyes.core.selector import detect_elements, find_elements
+from openeyes.core.selector import (
+    detect_elements,
+    find_elements,
+    selector_guard,
+)
 from openeyes.core.trust import authorize_action
 from openeyes.core.windows import find_window, foreground_window
 
@@ -93,6 +98,9 @@ def cli(ctx: click.Context, as_json: bool) -> None:
     # must both work, so the flag is propagated to every subcommand.
     ctx.ensure_object(dict)
     ctx.obj["as_json"] = as_json
+
+
+cli.add_command(trust_command)
 
 
 # ----- windows --------------------------------------------------------------
@@ -891,7 +899,14 @@ def status(window: int, restore: bool, max: int, as_json: bool) -> None:
 # ----- click ----------------------------------------------------------------
 
 def _click_by_ladder(window: int, target: Element | None, desc: str,
-                     method: str, budget: int, as_json: bool) -> None:
+                     method: str, budget: int, as_json: bool, *,
+                     button: str = "left", double: bool = False,
+                     return_to_origin: bool = False,
+                     name_contains: str | None = None,
+                     name_regex: str | None = None,
+                     control_type: str | None = None,
+                     verify: Any | None = None,
+                     focus_titlebar: bool = False) -> None:
     """Deliver the click through the application, not the pointer.
 
     The ladder walks ``invoke -> message -> pixel``. The rungs that reach
@@ -900,6 +915,7 @@ def _click_by_ladder(window: int, target: Element | None, desc: str,
     the mouse. A target that cannot be reached at all is a failure, never
     a quiet downgrade to something else.
     """
+    from openeyes.agent.lease import InteractionLease
     from openeyes.agent.profile import FocusBudget
     from openeyes.core.selector import click_element
 
@@ -907,37 +923,112 @@ def _click_by_ladder(window: int, target: Element | None, desc: str,
         raise click.UsageError(
             f"--method {method} needs a selector target: --name-contains / "
             "--control-type / --regex")
-    if not (target.automation_id or target.name):
+    if not (target.automation_id or name_contains or name_regex
+            or control_type or target.name):
         raise click.UsageError(
             f"--method {method} cannot address this target: it has neither a "
             "name nor an automation id")
+    lease = InteractionLease()
+    if not lease.acquire():
+        emit_error(
+            "another agent holds the physical input lease",
+            code=5, hwnd=window, error_code="LEASE_TIMEOUT",
+        )
+        return
+    origin_before = None
+    restore_error = None
+    action_error = None
+    report = None
     try:
-        report = click_element(window,
-                               automation_id=target.automation_id or None,
-                               name_contains=target.name or None,
-                               control_type=target.control_type or None,
-                               method=method, dry_run=False,
-                               budget=FocusBudget(budget))
+        if return_to_origin:
+            import win32api
+            try:
+                origin_before = win32api.GetCursorPos()
+            except Exception as exc:
+                emit_error(
+                    f"cannot read the original cursor position: {exc}",
+                    code=4, hwnd=window,
+                    error_code="OBSERVATION_UNAVAILABLE",
+                )
+                return
+        report = click_element(
+            window,
+            automation_id=target.automation_id or None,
+            name_contains=(
+                None if target.automation_id or name_regex else name_contains),
+            name_regex=None if target.automation_id else name_regex,
+            control_type=control_type or target.control_type or None,
+            method=method,
+            dry_run=False,
+            budget=FocusBudget(budget),
+            button=button,
+            double=double,
+            expected=target,
+            verify=verify,
+            focus_titlebar=focus_titlebar,
+            lease=lease,
+            lease_held=True,
+        )
     except Exception as exc:
-        emit_error(f"could not act on {desc}: {exc}", code=4, hwnd=window)
+        # Defer the report until after ``finally`` so a failed cursor restore
+        # can be attached without masking the action's own outcome.
+        action_error = exc
+    finally:
+        if origin_before is not None:
+            import win32api
+            try:
+                moved = win32api.SetCursorPos(origin_before)
+                if moved is False:
+                    raise OSError("cursor restoration was refused")
+                if tuple(win32api.GetCursorPos()) != tuple(origin_before):
+                    raise OSError("cursor did not return to the saved point")
+            except Exception as exc:
+                restore_error = str(exc)
+        lease.release()
+    if action_error is not None:
+        message = f"could not act on {desc}: {action_error}"
+        if restore_error:
+            message += f"; cursor restoration failed: {restore_error}"
+        emit_error(message, code=4, hwnd=window,
+                   cursor_restore_error=restore_error)
         return
     if not report.get("ok"):
         code = report.get("error_code")
-        emit_error(f"{report.get('error') or 'the action was refused'}"
+        message = f"{report.get('error') or 'the action was refused'}"
+        if restore_error:
+            message += f"; cursor restoration failed: {restore_error}"
+        emit_error(message
                    + (f" [{code}]" if code else ""),
-                   code=3, hwnd=window, error_code=code,
-                   method=report.get("method"))
+                   code=5, hwnd=window, error_code=code,
+                   method=report.get("method"),
+                   cursor_restore_error=restore_error)
         return
     if as_json or wants_json():
-        emit_json({"ok": True, "clicked": True, "dry_run": False,
-                   "center": {"x": target.center.x, "y": target.center.y},
+        center = {"x": target.center.x, "y": target.center.y}
+        fresh_center = report.get("local_center") or report.get("center")
+        if isinstance(fresh_center, (tuple, list)) and len(fresh_center) == 2:
+            center = {"x": int(fresh_center[0]), "y": int(fresh_center[1])}
+        screen_point = None
+        fresh_screen = report.get("screen_point")
+        if isinstance(fresh_screen, (tuple, list)) and len(fresh_screen) == 2:
+            screen_point = {"x": int(fresh_screen[0]),
+                            "y": int(fresh_screen[1])}
+        payload = {"ok": True, "clicked": True, "dry_run": False,
+                   "center": center,
                    "description": desc, "target": target.to_dict(),
                    "method": report.get("method"),
                    "physical_input": bool(report.get("physical_input")),
                    "focus_stolen": bool(report.get("focus_stolen")),
-                   "cursor_moved": bool(report.get("cursor_moved"))})
+                   "cursor_moved": bool(report.get("cursor_moved"))}
+        if restore_error:
+            payload["cursor_restore_error"] = restore_error
+        if report.get("physical_input") and screen_point is not None:
+            payload["screen_point"] = screen_point
+        emit_json(payload)
         return
     click.echo(f"clicked {desc} ({report.get('method')})")
+    if restore_error:
+        click.echo(f"cursor restoration failed: {restore_error}", err=True)
 
 
 def _window_origin(hwnd: int) -> tuple[int, int]:
@@ -1052,16 +1143,13 @@ def tap(window: int, x: int | None, y: int | None,
 
     * ``--x/--y`` are **absolute screen pixels**. They are used verbatim
       and are never shifted by the window origin.
-    * a selector's centre comes from a backend that measures *inside* the
-      window (uia / vision: window-relative, cdp: viewport-relative). A
-      physical click on such a target is converted with
-      ``openeyes.core.coords.to_screen_point`` — the window origin is
-      added back before the pointer moves, so the click lands where the
-      element is rather than one window origin away from it.
+    * a selector click re-resolves the control live in its backend and
+      reads a fresh rectangle before delivery. The initial tree snapshot
+      is only used to pick the selector and run the trust gate.
 
-    A pixel click therefore reports both ``center`` (the element's own
-    coordinates, in its backend's space) and ``screen_point`` (the
-    absolute point the pointer was sent to).
+    A selector pixel click reports ``center`` in the backend's historical
+    shape, a fresh window-relative ``local_center`` in the CLI payload, and
+    the absolute ``screen_point`` when physical input ran.
 
     ``--method`` says how the click reaches the application:
 
@@ -1086,7 +1174,17 @@ def tap(window: int, x: int | None, y: int | None,
     and ``focus_stolen`` (the focus was pulled onto the target).
     """
     go = go and not dry_run
+    # Reject malformed raw coordinates and coordinate-only semantic clicks
+    # before any UIA observation. Probing the tree for a click we will never
+    # deliver is wasted work, and a stale observation can mislead the gate.
+    raw = x is not None or y is not None
+    if raw and (x is None or y is None):
+        raise click.UsageError("--x and --y must be supplied together")
+    if raw and method in ("invoke", "message", "foreground"):
+        raise click.UsageError(
+            f"--method {method} needs a selector target, not raw coordinates")
     target = None
+    selector_target = False
     elems = []
     if x is not None and y is not None:
         cx, cy = x, y
@@ -1096,8 +1194,20 @@ def tap(window: int, x: int | None, y: int | None,
             # so the gate knows what is there, and what the window says.
             try:
                 elems = detect_elements(window, restore=False)
-            except Exception:
-                elems = []
+            except Exception as exc:
+                emit_error(
+                    f"could not inspect hwnd={window} before click: {exc}",
+                    code=4, hwnd=window,
+                    error_code="OBSERVATION_UNAVAILABLE",
+                )
+                return
+            if not elems:
+                emit_error(
+                    f"the live UIA tree is empty for hwnd={window}",
+                    code=4, hwnd=window,
+                    error_code="OBSERVATION_UNAVAILABLE",
+                )
+                return
             target = _element_at_point(elems, cx, cy, window)
     elif name_contains or control_type or regex:
         if not window:
@@ -1110,16 +1220,26 @@ def tap(window: int, x: int | None, y: int | None,
             return
         matches = find_elements(elems, name_contains=name_contains,
                                 control_type=control_type, regex=regex)
-        if not matches:
+        if len(matches) != 1:
+            from openeyes.agent.errors import TARGET_CHANGED
             emit_error(
-                "no element matched "
+                "selector must match exactly one element "
                 f"name_contains={name_contains!r} "
                 f"control_type={control_type!r} regex={regex!r} "
-                f"in hwnd={window}",
-                code=3, hwnd=window,
+                f"in hwnd={window} (matches={len(matches)})",
+                code=3, hwnd=window, error_code=TARGET_CHANGED,
             )
             return
         target = matches[0]
+        if target.backend != "uia":
+            from openeyes.core.coords import UnknownCoordinateSpace
+            emit_error(
+                str(UnknownCoordinateSpace(
+                    f"cannot safely click backend {target.backend!r}")),
+                code=4, hwnd=window,
+            )
+            return
+        selector_target = True
         cx, cy = target.center.x, target.center.y
         desc = (f"@ ({cx},{cy})  name={target.name!r} "
                 f"control_type={target.control_type!r}")
@@ -1164,55 +1284,154 @@ def tap(window: int, x: int | None, y: int | None,
         return
 
     # A right click or a double click is a physical gesture: no semantic
-    # path delivers one.
+    # path delivers one. A selector still has to be resolved live before
+    # that gesture, because the initial tree is only a snapshot.
     semantic = method in ("invoke", "message", "foreground")
-    if semantic and target is None:
+    if (not selector_target and semantic) or (
+            method in ("invoke", "message")
+            and (button != "left" or double)):
         raise click.UsageError(
-            f"--method {method} needs a selector target: --name-contains / "
-            "--control-type / --regex")
-    if semantic and (button != "left" or double):
-        raise click.UsageError(
-            f"--method {method} cannot deliver a {button} "
+            f"--method {method} cannot deliver this target as a {button} "
             f"{'double ' if double else ''}click")
-    if target is not None and method != "pixel":
-        _click_by_ladder(window, target, desc, method, budget, as_json)
+    if selector_target:
+        def verify_live(wrapper: Any) -> dict[str, Any]:
+            checked = selector_guard(window, target, live=wrapper)
+            if not checked.get("ok") or no_guard:
+                return checked
+            fresh = checked["target"]
+            live_decision = authorize_action(
+                action="click",
+                target=fresh.name,
+                context=_guard_context(checked["elements"]),
+                intent=intent,
+                allow_untrusted=allow_untrusted,
+            )
+            checked["trust"] = live_decision.to_dict()
+            if live_decision.blocked or live_decision.needs_approval:
+                checked.update(
+                    ok=False,
+                    error_code="TRUST_BLOCKED",
+                    error="the fresh trust gate refused this click: "
+                    + "; ".join(live_decision.reasons),
+                )
+            return checked
+
+        _click_by_ladder(
+            window, target, desc, method, budget, as_json,
+            button=button, double=double,
+            return_to_origin=return_to_origin,
+            name_contains=name_contains, name_regex=regex,
+            control_type=control_type, verify=verify_live,
+            focus_titlebar=focus_titlebar)
         return
 
-    if focus_titlebar and window:
-        from openeyes.actuators.win32 import focus_window
-        ok = focus_window(window)
-        click.echo(f"focus_window: {ok}", err=True)
-        if not ok:
-            click.echo("focus guard: target window is not foreground; click aborted", err=True)
-            sys.exit(4)
-
-    if return_to_origin:
-        import win32api
-        ox, oy = win32api.GetCursorPos()
-    # A selector was measured in a window-relative space (uia / vision) or a
-    # viewport-relative one (cdp); a physical click needs absolute screen
-    # pixels. --x/--y is already absolute and is used verbatim.
-    screen_point: tuple[int, int] | None = None
-    if target is not None:
-        try:
-            window_origin = _window_origin(window)
-        except Exception as exc:
-            emit_error(f"could not read the rectangle of hwnd={window}: {exc}",
-                       code=4, hwnd=window)
-            return
-        try:
-            screen_point = to_screen_point(target, window_origin=window_origin)
-        except ValueError as exc:
-            emit_error(
-                f"could not convert {desc} to screen coordinates: {exc}",
-                code=4, hwnd=window,
-            )
-            return
-    click_x, click_y = screen_point if screen_point is not None else (cx, cy)
+    # --x/--y is already absolute. Selector clicks returned above through
+    # the live backend, which owns their window/viewport conversion.
+    click_x, click_y = cx, cy
+    from openeyes.agent.lease import InteractionLease
+    lease = InteractionLease()
+    if not lease.acquire():
+        emit_error(
+            "another agent holds the physical input lease",
+            code=5, hwnd=window, error_code="LEASE_TIMEOUT",
+        )
+        return
+    origin = None
+    restore_error = None
+    failure_message = None
+    failure_code = None
+    delivered = None
     foreground_before = foreground_window()
-    click_xy(click_x, click_y, button=button, double=double)
-    if return_to_origin:
-        win32api.SetCursorPos((ox, oy))
+    try:
+        if return_to_origin:
+            import win32api
+            try:
+                origin = win32api.GetCursorPos()
+            except Exception as exc:
+                failure_message = (
+                    f"cannot read the original cursor position: {exc}")
+                failure_code = "OBSERVATION_UNAVAILABLE"
+        if failure_message is None and focus_titlebar and window:
+            from openeyes.actuators.win32 import focus_window
+            try:
+                focused = focus_window(window)
+            except Exception as exc:
+                failure_message = (
+                    f"could not take the foreground: {exc}; click not sent")
+                failure_code = "BACKGROUND_UNAVAILABLE"
+            else:
+                if not focused:
+                    failure_message = (
+                        "target window is not foreground; click not sent")
+                    failure_code = "BACKGROUND_UNAVAILABLE"
+
+        guard_error: dict[str, str] = {}
+
+        def before_press() -> bool:
+            if not window:
+                return True
+            if foreground_window() != window:
+                guard_error.update(
+                    error_code="BACKGROUND_UNAVAILABLE",
+                    error="target lost foreground before button press",
+                )
+                return False
+            from openeyes.backends.uia import _point_owned_by_window
+            if not _point_owned_by_window(window, click_x, click_y):
+                guard_error.update(
+                    error_code="BACKGROUND_UNAVAILABLE",
+                    error="click point is covered by another window",
+                )
+                return False
+            return True
+
+        if failure_message is None:
+            try:
+                delivered = click_xy(
+                    click_x, click_y, button=button, double=double,
+                    before_press=before_press,
+                )
+            except Exception as exc:
+                failure_message = (
+                    f"click delivery raised after an attempt: {exc}")
+                failure_code = INPUT_UNCONFIRMED
+    except Exception as exc:
+        failure_message = f"click delivery raised after an attempt: {exc}"
+        failure_code = INPUT_UNCONFIRMED
+    finally:
+        if origin is not None:
+            import win32api
+            try:
+                win32api.SetCursorPos(origin)
+                if tuple(win32api.GetCursorPos()) != tuple(origin):
+                    raise OSError("cursor did not return to the saved point")
+            except Exception as exc:
+                restore_error = str(exc)
+        lease.release()
+    if failure_message is not None:
+        if restore_error:
+            failure_message += (
+                f"; cursor restoration failed: {restore_error}")
+        emit_error(
+            failure_message,
+            code=5 if failure_code == INPUT_UNCONFIRMED else 4,
+            hwnd=window,
+            error_code=failure_code,
+            cursor_restore_error=restore_error,
+        )
+        return
+    if delivered is False:
+        message = guard_error.get("error") or (
+            f"pointer did not land at ({click_x}, {click_y}); "
+            "no button event was sent")
+        if restore_error:
+            message += f"; cursor restoration failed: {restore_error}"
+        emit_error(
+            message, code=5, hwnd=window,
+            error_code=guard_error.get("error_code", INPUT_UNAVAILABLE),
+            cursor_restore_error=restore_error,
+        )
+        return
     # The focus was stolen when it came onto the target from somewhere else.
     focus_stolen = bool(window) and foreground_before != window \
         and foreground_window() == window
@@ -1223,10 +1442,12 @@ def tap(window: int, x: int | None, y: int | None,
                    "description": desc,
                    "target": target.to_dict() if target else None,
                    "method": "pixel", "physical_input": True,
-                   "focus_stolen": focus_stolen, "cursor_moved": True})
+                   "focus_stolen": focus_stolen, "cursor_moved": True,
+                   "cursor_restore_error": restore_error})
         return
-    click.echo(f"clicked {desc}" if screen_point is None
-               else f"clicked {desc} at screen ({click_x},{click_y})")
+    click.echo(f"clicked {desc} at screen ({click_x},{click_y})")
+    if restore_error:
+        click.echo(f"cursor restoration failed: {restore_error}", err=True)
 
 
 # ----- grid -----------------------------------------------------------------

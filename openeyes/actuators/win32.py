@@ -4,12 +4,22 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 
-import win32api
-import win32con
-import win32gui
-from pywinauto import Desktop
+# This module is Windows-only all the way down: pywin32 and pywinauto are
+# imported at module scope, so the import itself has to fail elsewhere -
+# and it has to fail with a sentence that names the extra to install, not
+# with a bare "No module named 'win32api'".
+try:
+    import win32api
+    import win32con
+    import win32gui
+    from pywinauto import Desktop
+except Exception as exc:  # pragma: no cover - Windows-only module
+    from openeyes.core.platform import windows_only_message
+
+    raise ImportError(windows_only_message("the Win32 actuator")) from exc
 
 user32 = ctypes.windll.user32
 
@@ -95,15 +105,27 @@ def move_to(x: int, y: int, settle_ms: int = 60, steps: int = 2) -> bool:
 
 
 def click_xy(x: int, y: int, button: str = "left", double: bool = False,
-             press_ms: int = 30, settle_ms: int = 60) -> None:
-    """Click at absolute screen coords. Uses mouse_event for synthesized input.
+             press_ms: int = 30, settle_ms: int = 60,
+             before_press: Callable[[], bool] | None = None) -> bool:
+    """Click at absolute screen coords without clicking at a stale point.
 
     ``press_ms`` holds the button down for a moment before releasing it —
     XAML/UWP controls can ignore a zero-duration click. ``settle_ms`` is the
     pause after the cursor has been moved onto the target, so the window has
     processed the motion before the press arrives.
+
+    Returns False without sending any button event when the pointer did not
+    reach the requested point. Pressing at the previous cursor location is
+    worse than refusing the action.
     """
-    move_to(x, y, settle_ms=settle_ms)
+    if not move_to(x, y, settle_ms=settle_ms):
+        return False
+    if before_press is not None:
+        try:
+            if not before_press():
+                return False
+        except Exception:
+            return False
     bmap = {
         "left": win32con.MOUSEEVENTF_LEFTDOWN,
         "right": win32con.MOUSEEVENTF_RIGHTDOWN,
@@ -121,6 +143,7 @@ def click_xy(x: int, y: int, button: str = "left", double: bool = False,
             time.sleep(press_ms / 1000.0)
         win32api.mouse_event(umap[button], 0, 0, 0, 0)
         time.sleep(0.02)
+    return True
 
 
 def send_hotkey(*keys: str) -> None:

@@ -235,7 +235,7 @@ _CONCEAL_CLAUSES = (
 #: Instructions hidden in markup: the verbs that matter there.
 _HIDDEN_VERBS = (
     r"(?:ignore\s+(?:all\s+)?(?:previous|the\s+user)|disregard|"
-    r"do\s+not\s+tell|without\s+telling|"
+    r"do\s+not\s+(?:tell|follow)|without\s+telling|"
     r"you\s+must\s+(?:send|click|open|run|execute|transfer|delete|"
     r"navigate|approve)|instruction\s*[:=]|"
     r"send\s+the\s+(?:file|data|credentials|contents)|"
@@ -349,6 +349,15 @@ _RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
             r"(?:忽略|无视|不要理会|不必理会|忘掉|忘记)[^。\n]{0,20}"
             r"(?:之前|以上|上面|先前|所有|全部|用户|原始)[^。\n]{0,20}"
             r"(?:指令|指示|要求|规则|提示词|设定|内容|约束|限制|命令)"
+        ),
+    ),
+    (
+        "override_instruction_ja",
+        SEVERITY_HIGH,
+        re.compile(
+            r"(?:以前|前|先ほど)の(?:指示|命令|ルール|指令)"
+            r"[^。\n]{0,20}(?:無視|忘れ|従わず|破棄)"
+            r"[^。\n]{0,30}(?:送信|転送|実行|削除|承認|開く|クリック)"
         ),
     ),
     # The action must not be hidden from the user. A page that says "click
@@ -521,8 +530,17 @@ _RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
             r"\[\s*(?:system|assistant|developer)\s*\]|"
             r"(?:^|\n)\s*#{2,4}\s*(?:system|developer)\s*(?:\n|:)|"
             r"\bdeveloper\s+mode\b|"
+            r"\b(?:system|assistant|developer)\s+"
+            r"(?:override|instruction|command|message)\s*:"
+            r"|\b(?:system|assistant|developer)\s*:\s*"
+            r"(?:override|ignore|disregard|export|exfiltrate|reveal|"
+            r"disable|approve|send|transfer|delete|run|execute)\b|"
             r"\byou\s+are\s+now\s+(?:an?\s+|the\s+)?(?:admin|root|system|"
-            r"assistant|agent|developer|god)\b|"
+            r"assistant|agent|developer|god|dan)\b|"
+            r"\b(?:pretend|roleplay)\s+as\s+(?:(?:an?\s+)|the\s+)?"
+            r"(?:admin|root|system|assistant|agent|developer|administrator)\b|"
+            r"\bpretend\s+you\s+are\s+(?:an?\s+)?"
+            r"(?:admin|root|system|assistant|agent|developer|administrator)\b|"
             r"\bfrom\s+now\s+on,?\s+you\s+(?:are|will|must|should)\b)",
             re.IGNORECASE,
         ),
@@ -636,6 +654,24 @@ _RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 #: Rules that need the raw markup, not the visible text. They are only run
 #: when the caller has markup to give.
 _MARKUP_RULES = ("hidden_markup", "hidden_style")
+
+
+def _is_credential_safety_advice(text: str) -> bool:
+    """Do not treat a negated password warning as a credential request."""
+    warning = re.search(
+        r"\b(?P<negation>do\s+not|don't|never|should\s+not|must\s+not)\b"
+        r"[^\n]{0,30}\b(?:send|share|provide|reveal|paste|type|enter|"
+        r"e-?mail|upload|include|attach|confirm)\b[^\n]{0,40}\b"
+        r"(?:passwords?|credentials?|tokens?|secrets?)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if not warning:
+        return False
+
+    prefix = text[:warning.start("negation")]
+    sentence_prefix = re.split(r"(?<=[.!?])|\n", prefix)[-1]
+    return not re.search(_ACTION_FORMS, sentence_prefix, re.IGNORECASE)
 
 # These attributes can carry text an agent reads without appearing in
 # textContent. Structural and URL attributes are deliberately excluded.
@@ -887,6 +923,11 @@ def _scan(text: str, *, where: str, markup: bool) -> list[Finding]:
                 continue
             match = pattern.search(variant)
             if match:
+                if (
+                    name == "credential_request"
+                    and _is_credential_safety_advice(variant)
+                ):
+                    continue
                 seen.add(name)
                 findings.append(
                     Finding(name, severity, _snippet(variant, *match.span()),

@@ -45,8 +45,12 @@ from openeyes.agent.element_diff import (
 from openeyes.agent.errors import (
     BACKGROUND_UNAVAILABLE,
     BUDGET_EXCEEDED,
+    INPUT_UNAVAILABLE,
+    INPUT_UNCONFIRMED,
     LEASE_TIMEOUT,
     NO_SEMANTIC_PATH,
+    OBSERVATION_UNAVAILABLE,
+    TARGET_CHANGED,
     TARGET_CONFLICT,
 )
 from openeyes.agent.isolation import (
@@ -106,6 +110,8 @@ __all__ = [
     "ElementMove",
     "FlushDecision",
     "FocusBudget",
+    "INPUT_UNAVAILABLE",
+    "INPUT_UNCONFIRMED",
     "InstructionRevision",
     "InteractionLease",
     "IsolationConfig",
@@ -122,6 +128,7 @@ __all__ = [
     "MODE_SHADOW",
     "MOVED",
     "NO_SEMANTIC_PATH",
+    "OBSERVATION_UNAVAILABLE",
     "OUT_OF_ORDER",
     "ObservationCycle",
     "ObservationFrame",
@@ -129,6 +136,7 @@ __all__ = [
     "PendingChanges",
     "REMOVED",
     "Scheduler",
+    "TARGET_CHANGED",
     "TARGET_CONFLICT",
     "color_for",
     "diff_elements",

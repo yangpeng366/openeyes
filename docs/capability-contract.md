@@ -103,11 +103,26 @@ Every `eyes click --json` result states what the click cost:
 | `cursor_moved` | the pointer was moved by the automation. |
 | `focus_stolen` | the focus was pulled onto the target from somewhere else. |
 | `error_code` | the structured code, when the action failed. |
+| `center` | the resolved point; for a fresh selector click it is window-relative. A raw `--x/--y` click reports the same absolute point here. |
+| `screen_point` | the absolute screen point sent to the pointer; present when a physical raw or selector click ran. |
 
 The MCP `method` enum is unchanged (`auto` / `invoke` / `pixel`): on
 `click_by_id` and `act_and_verify`, `auto` tries Invoke first and falls
 back to a pixel click. The MCP surface does not grow a budget knob in
 this round - the contract stays as it was.
+
+Coordinate compatibility is explicit. The native click report keeps
+`center` and `screen_point` in absolute screen pixels and adds
+`local_center` for the window-relative live point. The MCP selector tool
+preserves historical absolute `center`, adds `local_center` and
+`screen_point`, and never substitutes the first tree snapshot for the live
+point. A right, middle or double gesture is never delivered through UIA
+Invoke/Message and silently changed into a left single click.
+
+`--return-to-origin` is a CLI convenience: the cursor is restored after a
+selector or raw pointer attempt, including an action failure. Restoration is
+not an occlusion or hit-test guarantee, and a successfully focused window
+does not prove the target point is unobstructed.
 
 ## Structured error codes
 
@@ -116,8 +131,10 @@ agent routes on them rather than on prose.
 
 | Code | Meaning |
 | --- | --- |
-| `BACKGROUND_UNAVAILABLE` | the semantic path could not reach the control, and nothing may take the foreground on the user's behalf. |
+| `BACKGROUND_UNAVAILABLE` | the semantic path cannot reach the control, or an explicit foreground request returned false/raised before any click was sent. |
 | `BUDGET_EXCEEDED` | the disturbance budget for this minute is used up. |
+| `INPUT_UNAVAILABLE` | the pointer could not be placed on the requested point, so no button event was sent. |
+| `INPUT_UNCONFIRMED` | a click call returned or raised after an attempt, but its landing cannot be confirmed; a button event may already have been sent. |
 | `NO_SEMANTIC_PATH` | the control offers no operation that can be delivered without the pointer. |
 | `LEASE_TIMEOUT` | the physical input lease was not granted within its deadline. |
 | `TARGET_CONFLICT` | another agent is already acting on this target. |

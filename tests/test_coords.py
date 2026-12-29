@@ -9,6 +9,7 @@ lived.
 """
 from __future__ import annotations
 
+import json
 import sys
 import types
 
@@ -49,27 +50,41 @@ def _run(*args):
 
 # ------------------------------------------------------- the CLI regression
 def test_a_pixel_click_adds_the_window_origin(monkeypatch):
-    """A uia element at (10, 20) in a window at (300, 200) is clicked at
-    (310, 220) on screen - not at (10, 20)."""
-    monkeypatch.setitem(sys.modules, "win32gui", _fake_win32gui((300, 200)))
+    """A selector delegates coordinate conversion to the live UIA backend."""
     monkeypatch.setattr("openeyes.cli.main.detect_elements",
                         lambda *a, **k: [_element("uia", 10, 20)])
-    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
-    clicked: list[tuple[int, int]] = []
-    monkeypatch.setattr("openeyes.cli.main.click_xy",
-                        lambda x, y, **k: clicked.append((int(x), int(y))))
+    seen = {}
+
+    def fake_click_element(hwnd, **kwargs):
+        seen.update(hwnd=hwnd, **kwargs)
+        return {
+            "ok": True, "method": "pixel", "center": (310, 220),
+            "local_center": (10, 20), "screen_point": (310, 220),
+            "physical_input": True, "focus_stolen": False,
+            "cursor_moved": True,
+        }
+
+    monkeypatch.setattr("openeyes.core.selector.click_element",
+                        fake_click_element)
 
     result = _run("--json", "click", "--window", "42",
                   "--name-contains", "Save", "--method", "pixel", "--go")
 
     assert result.exit_code == 0, result.stderr
-    assert clicked == [(310, 220)]
+    assert seen["hwnd"] == 42
+    assert seen["expected"].center == Center(10, 20)
+    assert seen["verify"] is not None
+    payload = json.loads(result.stdout)
+    assert payload["center"] == {"x": 10, "y": 20}
+    assert payload["screen_point"] == {"x": 310, "y": 220}
 
 
 def test_absolute_coordinates_are_not_shifted(monkeypatch):
     """``--x/--y`` is already absolute; the window origin must not be added
     twice."""
     monkeypatch.setitem(sys.modules, "win32gui", _fake_win32gui((300, 200)))
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_element("uia", 10, 20)])
     monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
     clicked: list[tuple[int, int]] = []
     monkeypatch.setattr("openeyes.cli.main.click_xy",

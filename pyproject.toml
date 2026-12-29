@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openeyes"
 version = "0.2.0"
-description = "OpenEyes - AI-friendly computer-use primitives for Windows desktops"
+description = "AI-friendly computer-use primitives for Windows desktops and Chromium browsers on Linux/macOS"
 readme = "README.md"
 license-files = ["LICENSE"]
 license = "LicenseRef-MITNC-1.0"
@@ -31,6 +31,7 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: Developers",
+    "Operating System :: POSIX",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

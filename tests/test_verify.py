@@ -86,6 +86,27 @@ def test_act_until_calls_on_retry_between_attempts():
     assert seen == [1, 2]
 
 
+def test_act_until_can_stop_retries_when_delivery_is_uncertain():
+    calls = []
+    report = act_until(
+        lambda: calls.append("act") or {
+            "error_code": "INPUT_UNCONFIRMED",
+        },
+        lambda: False,
+        retries=3,
+        timeout=0,
+        interval=0,
+        on_retry=lambda *_: calls.append("retry"),
+        retry_if=lambda _attempt, result: (
+            result.get("error_code") != "INPUT_UNCONFIRMED"
+        ),
+    )
+
+    assert report["ok"] is False
+    assert report["attempts"] == 1
+    assert calls == ["act"]
+
+
 def test_act_until_lets_the_caller_vary_the_strategy_between_attempts():
     """The AnyVPN keepalive alternates Invoke and a pixel click."""
     methods = []

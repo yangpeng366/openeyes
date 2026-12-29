@@ -7,6 +7,16 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Selector-driven UIA clicks now require a unique match, re-resolve the live
+  control, and re-run the trust and foreground/point-ownership checks before
+  physical input. Receipts distinguish a pointer that never reached the target
+  from an attempted but unconfirmed click; uncertain delivery is not retried.
+  The UIA cache remains an unconnected prototype with no claimed production
+  speedup.
+- Child-process startup uses one no-window policy that suppresses console
+  windows without hiding the first window of GUI apps. Windows-only desktop
+  commands report an explicit platform boundary while trust and Chromium CDP
+  commands remain available on Linux and macOS.
 - `ObservationSession.publish` now rejects oversized or non-monotonic frames
   with `False` and exposes rejection counts by reason, keeping the producer
   alive and the last valid frame intact. Pass
@@ -14,6 +24,12 @@ versioning: [Semantic Versioning](https://semver.org/).
   failures.
 
 ### Added
+- `eyes trust screen` and public Drawerrr adapters expose the existing trust
+  gate for prompt-injection evaluation cases.
+- OCR benchmarks can compare image transforms and RapidOCR detector resize
+  settings against independent gold text. Without gold, reports are explicitly
+  agreement measurements, not recognition accuracy; OCR text scoring uses
+  Levenshtein distance.
 - **Element carries the control's value.** The DOM probe had always read a
   text field's `value`; `make_element` dropped it on the way into the
   schema, which is the one blind spot `element_diff` named. `Element.value`

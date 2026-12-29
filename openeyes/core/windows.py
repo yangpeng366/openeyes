@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import sys
 
+from openeyes.core.platform import IS_WINDOWS, UnsupportedPlatform
 from openeyes.core.schema import WindowInfo
 
 
@@ -38,6 +39,8 @@ def foreground_window() -> int:
     before and after an action, and both readings have to come from one
     place - otherwise two tools count the same disturbance differently.
     """
+    if not IS_WINDOWS:
+        return 0
     try:
         import win32gui
         return int(win32gui.GetForegroundWindow())
@@ -62,4 +65,6 @@ def _platform_backend():
             return atspi_backend
         except ImportError as exc:
             raise NotImplementedError("Linux AT-SPI backend not yet implemented") from exc
-    raise NotImplementedError(f"unsupported platform: {sys.platform}")
+    raise UnsupportedPlatform(
+        f"window enumeration is not implemented for {sys.platform}"
+    )

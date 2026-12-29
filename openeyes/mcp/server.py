@@ -64,8 +64,16 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import TextContent, Tool
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
 
+from openeyes.agent.errors import INPUT_UNAVAILABLE, INPUT_UNCONFIRMED
 from openeyes.backends import browser as browser_api
 from openeyes.backends import cdp as browser_backend
 from openeyes.core.actuator import click_xy, send_hotkey, type_text
@@ -157,6 +165,37 @@ def _match_elements(hwnd: int, selector: dict) -> list:
     )
 
 
+def _live_action_guard(hwnd: int, target: Any):
+    """Re-resolve a target and re-run the trust gate on the live UIA tree."""
+    from openeyes.core.selector import selector_guard
+
+    def verify_live(wrapper: Any) -> dict[str, Any]:
+        checked = selector_guard(hwnd, target, live=wrapper)
+        if not checked.get("ok"):
+            return checked
+        observed = "\n".join(
+            (element.name or "").strip()
+            for element in checked["elements"]
+            if (element.name or "").strip()
+        )
+        decision = authorize_action(
+            action="click",
+            target=checked["target"].name,
+            context=observed,
+        )
+        checked["trust"] = decision.to_dict()
+        if decision.blocked or decision.needs_approval:
+            checked.update(
+                ok=False,
+                error_code="TRUST_BLOCKED",
+                error=("the fresh trust gate refused this click: "
+                       + "; ".join(decision.reasons)),
+            )
+        return checked
+
+    return verify_live
+
+
 def _focus_budget(arguments: dict) -> Any:
     """The disturbance budget for one tool call.
 
@@ -231,7 +270,19 @@ def _observe(hwnd: int, expect: dict) -> dict:
             "evidence": {}}
 
 
-@server.list_tools()
+def _list_tools_decorator():
+    """Keep the old decorator API working while mcp 2.x uses registrations."""
+    decorator = getattr(server, "list_tools", None)
+    return decorator() if decorator is not None else (lambda fn: fn)
+
+
+def _call_tool_decorator():
+    """Keep the old decorator API working while mcp 2.x uses registrations."""
+    decorator = getattr(server, "call_tool", None)
+    return decorator() if decorator is not None else (lambda fn: fn)
+
+
+@_list_tools_decorator()
 async def list_tools() -> list[Tool]:
     return [
         Tool(
@@ -883,7 +934,7 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@server.call_tool()
+@_call_tool_decorator()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     try:
         if name == "list_windows":
@@ -950,8 +1001,24 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                     if guard_hwnd:
                         try:
                             seen = detect_elements(guard_hwnd, restore=False)
-                        except Exception:
-                            seen = []
+                        except Exception as exc:
+                            return [TextContent(type="text", text=_to_json({
+                                "clicked": False,
+                                "error": (
+                                    f"could not inspect hwnd={guard_hwnd}: "
+                                    f"{exc}"),
+                                "error_code": "OBSERVATION_UNAVAILABLE",
+                                "tool": name,
+                            }))]
+                        if not seen:
+                            return [TextContent(type="text", text=_to_json({
+                                "clicked": False,
+                                "error": (
+                                    f"the live UIA tree is empty for "
+                                    f"hwnd={guard_hwnd}"),
+                                "error_code": "OBSERVATION_UNAVAILABLE",
+                                "tool": name,
+                            }))]
                         observed = "\n".join(
                             (el.name or "").strip() for el in seen
                             if (el.name or "").strip()
@@ -968,8 +1035,64 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                                 "tool": name,
                                 "trust": decision.to_dict(),
                             }))]
-                    click_xy(cx, cy, button=arguments.get("button", "left"),
-                             double=arguments.get("double", False))
+                    from openeyes.agent.lease import InteractionLease
+                    lease = InteractionLease()
+                    if not lease.acquire():
+                        return [TextContent(type="text", text=_to_json({
+                            "clicked": False,
+                            "error": "another agent holds the input lease",
+                            "error_code": "LEASE_TIMEOUT",
+                            "tool": name,
+                        }))]
+                    guard_error = {}
+
+                    def before_press():
+                        if not guard_hwnd:
+                            return True
+                        if not is_foreground_window(guard_hwnd):
+                            guard_error.update(
+                                error_code="BACKGROUND_UNAVAILABLE",
+                                error=(
+                                    "target lost foreground before button press"),
+                            )
+                            return False
+                        from openeyes.backends.uia import _point_owned_by_window
+                        if not _point_owned_by_window(guard_hwnd, cx, cy):
+                            guard_error.update(
+                                error_code="BACKGROUND_UNAVAILABLE",
+                                error="click point is covered by another window",
+                            )
+                            return False
+                        return True
+
+                    try:
+                        delivered = click_xy(
+                            cx, cy, button=arguments.get("button", "left"),
+                            double=arguments.get("double", False),
+                            before_press=before_press,
+                        )
+                    except Exception as exc:
+                        return [TextContent(type="text", text=_to_json({
+                            "clicked": False,
+                            "error": (
+                                "click delivery raised after an attempt: "
+                                f"{exc}"
+                            ),
+                            "error_code": INPUT_UNCONFIRMED,
+                            "tool": name,
+                        }))]
+                    finally:
+                        lease.release()
+                    if delivered is False:
+                        return [TextContent(type="text", text=_to_json({
+                            "clicked": False,
+                            "error": guard_error.get("error") or (
+                                f"pointer did not land at ({cx}, {cy}); "
+                                "no button event was sent"),
+                            "error_code": guard_error.get(
+                                "error_code", INPUT_UNAVAILABLE),
+                            "tool": name,
+                        }))]
                 return [TextContent(type="text", text=_to_json({
                     "clicked": not dry_run,
                     "center": {"x": cx, "y": cy},
@@ -990,29 +1113,43 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                     "tool": name,
                 }))]
 
-            # The trust gate. The window's text is untrusted, and a host
-            # cannot switch the gate off: a refusal is the safe answer to
-            # a tool call, and the host is told which shape it found.
+            try:
+                seen = detect_elements(hwnd, restore=False)
+            except Exception as exc:
+                return [TextContent(type="text", text=_to_json({
+                    "clicked": False,
+                    "error": f"could not read hwnd={hwnd}: {exc}",
+                    "error_code": "OBSERVATION_UNAVAILABLE",
+                    "tool": name,
+                }))]
+            picked = find_elements(
+                seen,
+                name_contains=arguments.get("name_contains"),
+                control_type=arguments.get("control_type"),
+                regex=arguments.get("regex"),
+            )
+            if len(picked) != 1:
+                return [TextContent(type="text", text=_to_json({
+                    "clicked": False,
+                    "error": (
+                        "selector must match exactly one element "
+                        f"(matches={len(picked)})"),
+                    "error_code": "TARGET_CHANGED",
+                    "tool": name,
+                }))]
+            target = picked[0]
+
+            verify_live = _live_action_guard(hwnd, target)
+
+            # The trust gate is repeated against the same fresh observation
+            # that proves the selector still names the original control.
             if not dry_run:
-                try:
-                    seen = detect_elements(hwnd, restore=False)
-                except Exception:
-                    seen = []
-                picked = find_elements(
-                    seen,
-                    name_contains=arguments.get("name_contains"),
-                    control_type=arguments.get("control_type"),
-                    regex=arguments.get("regex"),
-                )
-                target = picked[0] if picked else None
                 observed = "\n".join(
                     (el.name or "").strip() for el in seen
                     if (el.name or "").strip()
                 )
                 decision = authorize_action(
-                    action="click",
-                    target=target.name if target is not None else "",
-                    context=observed,
+                    action="click", target=target.name, context=observed,
                 )
                 if decision.blocked or decision.needs_approval:
                     return [TextContent(type="text", text=_to_json({
@@ -1035,10 +1172,18 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 method=arguments.get("method", "auto"),
                 dry_run=dry_run,
                 budget=budget,
+                button=arguments.get("button", "left"),
+                double=arguments.get("double", False),
+                expected=target,
+                verify=verify_live,
             )
             return [TextContent(type="text", text=_to_json({
                 "clicked": bool(report.get("ok")) and not dry_run,
-                "center": report.get("center"),
+                # Preserve the historical MCP center (absolute screen pixels)
+                # while exposing the fresh window-relative click point.
+                "center": report.get("screen_point") or report.get("center"),
+                "local_center": report.get("local_center"),
+                "screen_point": report.get("screen_point"),
                 "target": {
                     "name": report.get("name"),
                     "automation_id": report.get("automation_id"),
@@ -1049,6 +1194,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 "focus_stolen": report.get("focus_stolen"),
                 "error": report.get("error"),
                 "error_code": report.get("error_code"),
+                "trust": report.get("trust"),
             }))]
 
         if name == "native_surfaces":
@@ -1072,13 +1218,48 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         if name == "click_by_id":
             from openeyes.core.selector import click_element
             hwnd = arguments["hwnd"]
+            automation_id = str(arguments.get("automation_id") or "").strip()
+            if not automation_id:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "error": "automation_id must not be empty",
+                    "error_code": "TARGET_CHANGED",
+                    "tool": name,
+                }))]
+            try:
+                seen = detect_elements(hwnd, restore=False)
+            except Exception as exc:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "error": f"could not read hwnd={hwnd}: {exc}",
+                    "error_code": "OBSERVATION_UNAVAILABLE",
+                    "tool": name,
+                }))]
+            matches = find_elements(
+                seen,
+                automation_id=automation_id,
+                control_type=arguments.get("control_type"),
+            )
+            if len(matches) != 1:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "error": (
+                        "automation_id must match exactly one element "
+                        f"(matches={len(matches)})"),
+                    "error_code": "TARGET_CHANGED",
+                    "tool": name,
+                }))]
+            target = matches[0]
+            dry_run = arguments.get("dry_run", True)
             report = click_element(
                 hwnd,
-                automation_id=arguments.get("automation_id"),
+                automation_id=automation_id,
                 control_type=arguments.get("control_type"),
                 method=arguments.get("method", "auto"),
-                dry_run=arguments.get("dry_run", True),
+                dry_run=dry_run,
                 budget=_focus_budget(arguments),
+                expected=target,
+                verify=None if dry_run else _live_action_guard(hwnd, target),
             )
             return [TextContent(type="text", text=_to_json(report))]
 
@@ -1094,45 +1275,88 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             control_type = arguments.get("control_type")
             name_regex = arguments.get("name_regex")
 
+            valid_expectation = isinstance(expect, dict) and any(
+                expect.get(key) for key in (
+                    "element_appears", "element_vanishes", "label_matches"
+                )
+            )
+            if not valid_expectation:
+                observed = _observe(hwnd, expect)
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "dry_run": dry_run,
+                    "attempts": 0,
+                    "result": None,
+                    "error": observed["detail"],
+                    "observed": observed,
+                }))]
+            if not automation_id and not name_regex:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "dry_run": dry_run,
+                    "attempts": 0,
+                    "resolved": False,
+                    "error": "need automation_id or name_regex to select the action target",
+                    "error_code": "TARGET_CHANGED",
+                }))]
+
+            selector = {"control_type": control_type}
+            if automation_id:
+                selector["automation_id"] = automation_id
+            elif name_regex:
+                selector["regex"] = name_regex
+            try:
+                hits = _match_elements(hwnd, selector)
+            except Exception as exc:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "dry_run": dry_run,
+                    "attempts": 0,
+                    "resolved": False,
+                    "error": f"could not read hwnd={hwnd}: {exc}",
+                    "error_code": "OBSERVATION_UNAVAILABLE",
+                }))]
+            if len(hits) != 1:
+                return [TextContent(type="text", text=_to_json({
+                    "ok": False,
+                    "dry_run": dry_run,
+                    "attempts": 0,
+                    "resolved": False,
+                    "target": None,
+                    "error": (
+                        "action selector must match exactly one element "
+                        f"(matches={len(hits)})"),
+                    "error_code": "TARGET_CHANGED",
+                }))]
+            target = hits[0]
             if dry_run:
                 # A dry run resolves the target and reports the plan; it must
                 # not click and must not claim the action took effect.
-                hits = _match_elements(hwnd, {
-                    "automation_id": automation_id,
-                    "control_type": control_type,
-                })
                 return [TextContent(type="text", text=_to_json({
                     "ok": False,
                     "dry_run": True,
                     "attempts": 0,
-                    "target": hits[0].to_dict() if hits else None,
-                    "resolved": bool(hits),
+                    "target": target.to_dict(),
+                    "resolved": True,
                     "expect": expect,
                     "detail": "would act, then verify the expected state",
                 }))]
 
             state = {"method": method, "budget": _focus_budget(arguments)}
+            verify_live = _live_action_guard(hwnd, target)
 
             def act():
-                report = click_element(
+                return click_element(
                     hwnd,
-                    automation_id=automation_id,
-                    name_regex=name_regex,
+                    automation_id=target.automation_id or None,
+                    name_regex=(name_regex if not target.automation_id else None),
                     control_type=control_type,
                     method=state["method"],
                     dry_run=False,
                     budget=state["budget"],
+                    expected=target,
+                    verify=verify_live,
                 )
-                if not report.get("ok") and name_regex:
-                    report = click_element(
-                        hwnd,
-                        name_contains=name_regex,
-                        control_type=control_type,
-                        method=state["method"],
-                        dry_run=False,
-                        budget=state["budget"],
-                    )
-                return report
 
             def observe():
                 return _observe(hwnd, expect)["satisfied"]
@@ -1148,11 +1372,17 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                     state["method"] = ("message" if state["method"] != "message"
                                        else "invoke")
 
+            def retry_if(_attempt, result):
+                return not (
+                    isinstance(result, dict)
+                    and result.get("error_code") == INPUT_UNCONFIRMED
+                )
+
             outcome = act_until(act, observe,
                                 retries=int(arguments.get("retries", 3)),
                                 timeout=float(arguments.get("timeout", 5.0)),
                                 interval=float(arguments.get("interval", 0.2)),
-                                on_retry=on_retry)
+                                on_retry=on_retry, retry_if=retry_if)
             observed = _observe(hwnd, expect)
             payload = {
                 "ok": bool(outcome["ok"]),
@@ -1707,6 +1937,23 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     except Exception as e:
         return [TextContent(type="text", text=_to_json(
             {"error": str(e), "tool": name, "args": arguments}))]
+
+
+if not hasattr(server, "list_tools"):
+    async def _modern_list_tools(_ctx, _params: PaginatedRequestParams | None):
+        return ListToolsResult(tools=await list_tools())
+
+
+    async def _modern_call_tool(_ctx, params: CallToolRequestParams):
+        return CallToolResult(
+            content=await call_tool(params.name, params.arguments or {}),
+        )
+
+
+    server.add_request_handler(
+        "tools/list", PaginatedRequestParams, _modern_list_tools)
+    server.add_request_handler(
+        "tools/call", CallToolRequestParams, _modern_call_tool)
 
 
 async def _run() -> None:

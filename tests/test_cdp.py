@@ -322,6 +322,29 @@ def test_edge_exe_rejects_missing_environment_override(monkeypatch, tmp_path):
         cdpmod._edge_exe()
 
 
+def test_edge_exe_finds_chromium_on_linux(monkeypatch):
+    monkeypatch.delenv("EDGE_EXE", raising=False)
+    browser = "/usr/bin/google-chrome"
+    monkeypatch.setattr(cdpmod, "_browser_candidates", lambda: (browser,))
+    monkeypatch.setattr(cdpmod.shutil, "which", lambda name: browser)
+
+    assert cdpmod._edge_exe() == browser
+
+
+def test_edge_exe_finds_chromium_app_bundle_on_macos(monkeypatch):
+    monkeypatch.delenv("EDGE_EXE", raising=False)
+    candidates = cdpmod._browser_candidates(windows=False, platform_name="darwin")
+    edge_bundle = next(
+        str(candidate).replace("\\", "/") for candidate in candidates
+        if str(candidate).replace("\\", "/").endswith(
+            "/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+    )
+    monkeypatch.setattr(cdpmod, "_browser_candidates", lambda: (edge_bundle,))
+    monkeypatch.setattr(cdpmod.shutil, "which", lambda _candidate: edge_bundle)
+
+    assert cdpmod._edge_exe() == edge_bundle
+
+
 # ---------------------------------------------------------------------------
 # launch_edge: bounded diagnostic + stale-lock fallback
 # ---------------------------------------------------------------------------

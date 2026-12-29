@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
-from openeyes.core.schema import Element
+from openeyes.core.platform import require_windows
+from openeyes.core.schema import BBox, Center, Element
 
 
 def detect_elements(hwnd: int, *, restore: bool = False,
@@ -15,6 +17,7 @@ def detect_elements(hwnd: int, *, restore: bool = False,
     window is minimized. Pass ``restore=True`` to call ShowWindow(SW_RESTORE)
     first.
     """
+    require_windows("UIA element detection")
     from openeyes.backends import uia as backend
     if max_depth is None:
         max_depth = backend.DEFAULT_MAX_DEPTH
@@ -46,6 +49,134 @@ def find_elements(elements: list[Element], *,
     return out
 
 
+def same_target(expected: Element, live: Element) -> tuple[bool, str]:
+    """Compare stable identity and geometry while allowing the control to move."""
+    if expected.backend.casefold() != live.backend.casefold():
+        return False, "backend changed"
+    if expected.automation_id:
+        if expected.automation_id != live.automation_id:
+            return False, "automation_id changed"
+    elif expected.name != live.name:
+        return False, "name changed"
+    if expected.control_type.casefold() != live.control_type.casefold():
+        return False, "control_type changed"
+    if expected.class_name and expected.class_name != live.class_name:
+        return False, "class_name changed"
+    for label, old, new in (
+        ("width", expected.bbox.w, live.bbox.w),
+        ("height", expected.bbox.h, live.bbox.h),
+    ):
+        tolerance = max(2, round(abs(old) * 0.05))
+        if abs(old - new) > tolerance:
+            return False, f"{label} changed"
+    return True, ""
+
+
+def _element_from_wrapper(hwnd: int, wrapper: Any) -> Element:
+    """Read a live UIA wrapper into the same window-relative schema as a scan."""
+    info = wrapper.element_info
+    rect = info.rectangle
+    left, top, width, height = (
+        int(value() if callable(value) else value)
+        for value in (rect.left, rect.top, rect.width, rect.height)
+    )
+    origin = _window_origin(hwnd)
+    return Element(
+        backend="uia",
+        control_type=str(info.control_type or ""),
+        name=str(info.name or "").strip(),
+        bbox=BBox(left - origin[0], top - origin[1], width, height),
+        center=Center(
+            left - origin[0] + width // 2,
+            top - origin[1] + height // 2),
+        automation_id=str(info.automation_id or ""),
+        class_name=str(info.class_name or ""),
+    )
+
+
+def selector_guard(hwnd: int, expected: Element, *, live: Any | None = None,
+                   max_depth: int | None = None) -> dict[str, Any]:
+    """Re-observe a selector and reject ambiguity, disappearance or rebinding."""
+    from openeyes.agent.errors import OBSERVATION_UNAVAILABLE, TARGET_CHANGED
+
+    try:
+        elements = detect_elements(hwnd, restore=False, max_depth=max_depth)
+    except Exception as exc:
+        return {
+            "ok": False, "error_code": OBSERVATION_UNAVAILABLE,
+            "error": f"could not re-read hwnd={hwnd}: {exc}",
+        }
+    if not elements:
+        return {
+            "ok": False, "error_code": OBSERVATION_UNAVAILABLE,
+            "error": f"the live UIA tree is empty for hwnd={hwnd}",
+        }
+
+    if expected.automation_id:
+        candidates = [e for e in elements
+                      if e.automation_id == expected.automation_id]
+    elif expected.name:
+        candidates = [e for e in elements if e.name == expected.name]
+    elif expected.class_name and expected.control_type:
+        candidates = [
+            e for e in elements
+            if e.class_name == expected.class_name
+            and e.control_type.casefold() == expected.control_type.casefold()
+        ]
+    else:
+        candidates = []
+    if len(candidates) != 1:
+        return {
+            "ok": False, "error_code": TARGET_CHANGED,
+            "error": (
+                "the live selector is missing or ambiguous "
+                f"(matches={len(candidates)})"
+            ),
+        }
+
+    target = candidates[0]
+    matches, reason = same_target(expected, target)
+    if not matches:
+        return {
+            "ok": False, "error_code": TARGET_CHANGED,
+            "error": f"the live selector no longer identifies the target: {reason}",
+        }
+    if live is not None:
+        try:
+            live_element = _element_from_wrapper(hwnd, live)
+        except Exception as exc:
+            return {
+                "ok": False, "error_code": OBSERVATION_UNAVAILABLE,
+                "error": f"could not inspect the live UIA wrapper: {exc}",
+            }
+        matches, reason = same_target(target, live_element)
+        if not matches:
+            return {
+                "ok": False, "error_code": TARGET_CHANGED,
+                "error": f"the resolved wrapper does not match the live target: {reason}",
+            }
+    return {"ok": True, "target": target, "elements": elements}
+
+
+def _make_verify(hwnd: int, expected: Element) -> Callable[[Any], dict[str, Any]]:
+    """Create a verify callback for click_element that revalidates the target."""
+    def verify(wrapper: Any) -> dict[str, Any]:
+        return selector_guard(hwnd, expected, live=wrapper)
+    return verify
+
+
+def _unique_initial_match(elements: list[Element], **selector: Any) -> Element:
+    from openeyes.agent.errors import TARGET_CHANGED
+
+    matches = find_elements(elements, **selector)
+    if len(matches) != 1:
+        raise LookupError(
+            f"{TARGET_CHANGED}: selector must match exactly one element "
+            f"(matches={len(matches)})"
+        )
+    return matches[0]
+
+
 def _window_origin(hwnd: int) -> tuple[int, int]:
     """The window's top-left corner in absolute screen pixels.
 
@@ -73,7 +204,7 @@ def click_by_selector(hwnd: int, *, name_contains: str | None = None,
                       automation_id: str | None = None,
                       button: str = "left", double: bool = False,
                       dry_run: bool = True) -> Element:
-    """One-shot: detect, filter, click first match. Dry-run by default.
+    """One-shot: detect, require a unique match, then revalidate before acting.
 
     The matched element's ``center`` is window-relative (UIA), but
     ``click_xy`` takes absolute screen pixels: the window origin is added
@@ -83,24 +214,43 @@ def click_by_selector(hwnd: int, *, name_contains: str | None = None,
     clicking one window origin away from the control.
     """
     elements = detect_elements(hwnd, restore=True)
-    matches = find_elements(elements, name_contains=name_contains,
-                            control_type=control_type, regex=regex,
-                            automation_id=automation_id)
-    if not matches:
+    try:
+        target = _unique_initial_match(
+            elements, name_contains=name_contains, control_type=control_type,
+            regex=regex, automation_id=automation_id)
+    except LookupError as exc:
         raise LookupError(
-            f"no element matches name_contains={name_contains!r} "
+            f"{exc}; name_contains={name_contains!r} "
             f"control_type={control_type!r} regex={regex!r} "
             f"automation_id={automation_id!r} in hwnd={hwnd}"
-        )
-    target = matches[0]
+        ) from exc
     if not dry_run:
-        from openeyes.core.actuator import click_xy
-        from openeyes.core.coords import to_screen_point
+        def verify(wrapper: Any) -> dict[str, Any]:
+            return selector_guard(hwnd, target, live=wrapper)
 
-        origin = _window_origin(hwnd)
-        x, y = to_screen_point(target, window_origin=origin)
-        click_xy(x, y, button=button, double=double)
+        report = click_element(
+            hwnd,
+            automation_id=target.automation_id or None,
+            name_contains=(
+                None if target.automation_id or regex else name_contains),
+            name_regex=None if target.automation_id else regex,
+            control_type=target.control_type or None,
+            method="pixel",
+            dry_run=False,
+            button=button,
+            double=double,
+            expected=target,
+            verify=verify,
+        )
+        if not report.get("ok"):
+            raise LookupError(
+                report.get("error")
+                or "the live element could not be clicked")
     return target
+
+
+def _verify_wrapper(hwnd: int, expected: Element, live: Any) -> dict[str, Any]:
+    return selector_guard(hwnd, expected, live=live)
 
 
 def click_element(hwnd: int, *, name_contains: str | None = None,
@@ -109,7 +259,11 @@ def click_element(hwnd: int, *, name_contains: str | None = None,
                   automation_id: str | None = None,
                   method: str = "auto", dry_run: bool = True,
                   budget: Any | None = None,
-                  lease: Any | None = None) -> dict:
+                  lease: Any | None = None, button: str = "left",
+                  double: bool = False, expected: Element | None = None,
+                  verify: Callable[[Any], dict[str, Any]] | None = None,
+                  focus_titlebar: bool = False,
+                  lease_held: bool = False) -> dict:
     """Click an element through the platform backend.
 
     Unlike :func:`click_by_selector` this asks the accessibility tree to
@@ -123,8 +277,12 @@ def click_element(hwnd: int, *, name_contains: str | None = None,
     it; without one, nothing is gated.
     """
     from openeyes.backends import uia as backend
+    if expected is not None and verify is None:
+        verify = _make_verify(hwnd, expected)
     return backend.click_element(
         hwnd, automation_id=automation_id, name_regex=name_regex,
         name_contains=name_contains, control_type=control_type,
         method=method, dry_run=dry_run, budget=budget, lease=lease,
+        button=button, double=double, verify=verify,
+        focus_titlebar=focus_titlebar, lease_held=lease_held,
     )

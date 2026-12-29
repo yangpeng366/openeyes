@@ -4,14 +4,23 @@ from __future__ import annotations
 import ctypes
 import re
 import time
+from collections.abc import Callable
 from typing import Any
 
 from PIL import Image, ImageGrab
-from pywinauto import Desktop
 
 from openeyes.core.actuator import click_xy
 from openeyes.core.dpi import ensure_dpi_awareness
+from openeyes.core.platform import require_windows_dependency
 from openeyes.core.schema import BBox, Center, Element, WindowInfo
+
+# The whole module is Windows-only: it reads the accessibility tree through
+# pywinauto and talks to user32.  Importing it on another host has to fail
+# with a sentence that names the fix, not with a bare ImportError about a
+# module the reader has never heard of.
+require_windows_dependency("the UIA backend")
+
+from pywinauto import Desktop  # noqa: E402
 
 INTERACTIVE_TYPES = {
     "Button", "Hyperlink", "Edit", "Document", "CheckBox", "RadioButton",
@@ -169,6 +178,21 @@ def window_origin(hwnd: int) -> tuple[int, int] | None:
         return None
 
 
+def _point_owned_by_window(hwnd: int, x: int, y: int) -> bool:
+    """Require the topmost window at a physical click point to be the target."""
+    try:
+        import win32con
+        import win32gui
+
+        hit = int(win32gui.WindowFromPoint((int(x), int(y))) or 0)
+        if hit == int(hwnd):
+            return True
+        return bool(hit and int(win32gui.GetAncestor(
+            hit, win32con.GA_ROOT)) == int(hwnd))
+    except Exception:
+        return False
+
+
 def _walk(node, depth: int, max_depth: int, out: list[Element],
           ox: int = 0, oy: int = 0, parent_types: list[str] | None = None) -> None:
     """Collect elements below *node*, in window-relative pixels.
@@ -318,7 +342,12 @@ def _post_click(wrapper: Any, control_type: str) -> bool:
 
 def _deliver(wrapper: Any, hwnd: int, *, method: str, budget: Any,
              lease: Any, cx: int | None, cy: int | None, control_type: str,
-             press_ms: int, settle_ms: int, report: dict[str, Any]) -> dict[str, Any]:
+             press_ms: int, settle_ms: int, report: dict[str, Any],
+             button: str = "left", double: bool = False,
+             resolve_wrapper: Callable[[], Any] | None = None,
+             verify: Callable[[Any], dict[str, Any]] | None = None,
+             focus_titlebar: bool = False,
+             lease_held: bool = False) -> dict[str, Any]:
     """Walk the delivery ladder and report what happened.
 
     The rungs that reach for the user's pointer are paid for from the
@@ -329,13 +358,124 @@ def _deliver(wrapper: Any, hwnd: int, *, method: str, budget: Any,
     from openeyes.agent.errors import (
         BACKGROUND_UNAVAILABLE,
         BUDGET_EXCEEDED,
+        INPUT_UNAVAILABLE,
+        INPUT_UNCONFIRMED,
         LEASE_TIMEOUT,
         NO_SEMANTIC_PATH,
+        OBSERVATION_UNAVAILABLE,
     )
 
     explicit = method in ("pixel", "foreground")
-    for rung in _ladder_for(method):
+    physical_gesture = button != "left" or double
+    if physical_gesture and method in ("invoke", "message"):
+        report["error_code"] = NO_SEMANTIC_PATH
+        report["error"] = (
+            "right-click and double-click need a physical delivery rung"
+        )
+        return report
+    rungs = (("pixel",) if physical_gesture and method == "auto"
+             else _ladder_for(method))
+
+    def prepare(current: Any) -> tuple[Any | None, int | None, int | None]:
+        nonlocal control_type
+        if verify is not None:
+            try:
+                result = verify(current)
+            except Exception as exc:
+                result = {
+                    "ok": False, "error_code": OBSERVATION_UNAVAILABLE,
+                    "error": f"target revalidation raised: {exc}",
+                }
+            if not result.get("ok"):
+                report["error_code"] = (
+                    result.get("error_code") or OBSERVATION_UNAVAILABLE)
+                report["error"] = (
+                    result.get("error") or "target revalidation failed")
+                if "trust" in result:
+                    report["trust"] = result["trust"]
+                return None, None, None
+        try:
+            info = current.element_info
+            rect = info.rectangle
+            left = _call(rect.left)
+            top = _call(rect.top)
+            right = _call(rect.right)
+            bottom = _call(rect.bottom)
+            point_x, point_y = (left + right) // 2, (top + bottom) // 2
+            report["name"] = info.name or ""
+            report["automation_id"] = info.automation_id or ""
+            report["control_type"] = info.control_type or ""
+            control_type = report["control_type"]
+            report["center"] = (point_x, point_y)
+            report["screen_point"] = (point_x, point_y)
+            origin = window_origin(hwnd)
+            report["local_center"] = (
+                (point_x - origin[0], point_y - origin[1])
+                if origin is not None else None)
+            return current, point_x, point_y
+        except Exception as exc:
+            report["error_code"] = OBSERVATION_UNAVAILABLE
+            report["error"] = f"could not read the live target rectangle: {exc}"
+            return None, None, None
+
+    def resolve_fresh(current: Any) -> tuple[Any | None, int | None, int | None]:
+        if resolve_wrapper is None:
+            return prepare(current)
+        try:
+            fresh = resolve_wrapper()
+        except Exception as exc:
+            report["error_code"] = OBSERVATION_UNAVAILABLE
+            report["error"] = f"could not resolve the live target: {exc}"
+            return None, None, None
+        return prepare(fresh)
+
+    def final_press_check(current: Any, expected_x: int,
+                          expected_y: int) -> bool:
+        from openeyes.agent.errors import BACKGROUND_UNAVAILABLE, TARGET_CHANGED
+        if verify is not None:
+            fresh, fresh_x, fresh_y = resolve_fresh(current)
+            if fresh is None or fresh_x is None or fresh_y is None:
+                return False
+            if abs(fresh_x - expected_x) > 1 or abs(fresh_y - expected_y) > 1:
+                report["error_code"] = TARGET_CHANGED
+                report["error"] = (
+                    "the target moved after pointer positioning; no button "
+                    "event was sent")
+                return False
+        try:
+            from openeyes.core.windows import foreground_window
+            if int(foreground_window() or 0) != int(hwnd):
+                report["error_code"] = BACKGROUND_UNAVAILABLE
+                report["error"] = (
+                    "the target lost foreground before button press; "
+                    "no button event was sent")
+                return False
+        except Exception as exc:
+            report["error_code"] = BACKGROUND_UNAVAILABLE
+            report["error"] = (
+                f"foreground could not be verified before button press: {exc}")
+            return False
+        if not _point_owned_by_window(hwnd, expected_x, expected_y):
+            report["error_code"] = BACKGROUND_UNAVAILABLE
+            report["error"] = (
+                "the click point is covered by another window; "
+                "no button event was sent")
+            return False
+        return True
+
+    def acquire_physical_lease() -> tuple[Any | None, bool]:
+        if lease is not None:
+            if lease_held:
+                return lease, False
+            acquired = lease.acquire()
+            return (lease if acquired else None), False
+        return None, False
+
+    for rung in rungs:
         if rung == "invoke":
+            wrapper, _live_x, _live_y = prepare(wrapper)
+            if wrapper is None:
+                return report
             try:
                 wrapper.invoke()
             except Exception as exc:
@@ -346,6 +486,9 @@ def _deliver(wrapper: Any, hwnd: int, *, method: str, budget: Any,
             return report
 
         if rung == "message":
+            wrapper, _live_x, _live_y = prepare(wrapper)
+            if wrapper is None:
+                return report
             if _post_click(wrapper, control_type):
                 report["ok"] = True
                 report["method"] = "message"
@@ -362,50 +505,143 @@ def _deliver(wrapper: Any, hwnd: int, *, method: str, budget: Any,
                                    + " | the disturbance budget does not allow "
                                      "a physical click")
                 return report
-            if cx is None:
-                report["error"] = ((report["error"] or "")
-                                   + " | no rect for pixel click")
-                continue
-            if lease is not None and not lease.acquire():
+            active_lease, _owned_lease = acquire_physical_lease()
+            if lease is not None and active_lease is None:
                 report["error_code"] = LEASE_TIMEOUT
                 report["error"] = ((report["error"] or "")
                                    + " | another agent holds the input lease")
                 return report
             try:
+                wrapper, cx, cy = resolve_fresh(wrapper)
+                if wrapper is None or cx is None or cy is None:
+                    return report
+                if focus_titlebar:
+                    from openeyes.actuators.win32 import focus_window
+                    try:
+                        focused = focus_window(hwnd)
+                    except Exception as exc:
+                        report["error_code"] = BACKGROUND_UNAVAILABLE
+                        report["error"] = (
+                            f"could not take the foreground: {exc}; "
+                            "click not sent")
+                        return report
+                    if not focused:
+                        report["error_code"] = BACKGROUND_UNAVAILABLE
+                        report["error"] = (
+                            "could not take the foreground; click not sent")
+                        return report
+                    wrapper, cx, cy = resolve_fresh(wrapper)
+                    if wrapper is None or cx is None or cy is None:
+                        return report
                 from openeyes.actuators.win32 import cursor_pos
-                click_xy(cx, cy, press_ms=press_ms, settle_ms=settle_ms)
+                delivered = click_xy(
+                    cx, cy, button=button, double=double,
+                    press_ms=press_ms, settle_ms=settle_ms,
+                    before_press=lambda _w=wrapper, _c=cx, _cy=cy: final_press_check(_w, _c, _cy),
+                )
+                if delivered is False:
+                    report["landed"] = False
+                    if not report.get("error_code"):
+                        report["error_code"] = INPUT_UNAVAILABLE
+                        report["error"] = (
+                            f"pointer did not land at ({cx}, {cy}); "
+                            "no button event was sent"
+                        )
+                    return report
                 pos = cursor_pos()
                 report["landed"] = bool(pos is not None
                                         and abs(pos[0] - cx) <= 1
                                         and abs(pos[1] - cy) <= 1)
+                if not report["landed"]:
+                    report["error_code"] = INPUT_UNCONFIRMED
+                    report["error"] = (
+                        f"click returned for ({cx}, {cy}) but the pointer "
+                        "landing could not be confirmed; a button event "
+                        "may already have been sent"
+                    )
+                    return report
                 report["ok"] = True
                 report["method"] = "pixel"
                 return report
             except Exception as exc:
+                report["error_code"] = INPUT_UNCONFIRMED
                 report["error"] = ((report["error"] or "")
-                                   + f" | pixel click failed: {exc}")
-                continue
+                                   + f" | pixel click raised: {exc}; a "
+                                     "button event may already have been sent")
+                return report
             finally:
-                if lease is not None:
-                    lease.release()
+                if active_lease is not None and not lease_held:
+                    active_lease.release()
 
         if rung == "foreground":
+            if not explicit and budget is not None and not budget.spend():
+                report["error_code"] = (BUDGET_EXCEEDED if budget.exhausted
+                                        else BACKGROUND_UNAVAILABLE)
+                report["error"] = (
+                    "the disturbance budget does not allow a foreground click")
+                return report
+            active_lease, _owned_lease = acquire_physical_lease()
+            if lease is not None and active_lease is None:
+                report["error_code"] = LEASE_TIMEOUT
+                report["error"] = "another agent holds the input lease"
+                return report
+            from openeyes.actuators.win32 import cursor_pos, focus_window
             try:
-                from openeyes.actuators.win32 import cursor_pos, focus_window
-                focus_window(hwnd)
+                try:
+                    focused = focus_window(hwnd)
+                except Exception as exc:
+                    report["error_code"] = BACKGROUND_UNAVAILABLE
+                    report["error"] = (
+                        f"could not take the foreground: {exc}; click not sent"
+                    )
+                    return report
+                if not focused:
+                    report["error_code"] = BACKGROUND_UNAVAILABLE
+                    report["error"] = (
+                        "could not take the foreground; click not sent")
+                    return report
                 time.sleep(0.1)
-                click_xy(cx, cy, press_ms=press_ms, settle_ms=settle_ms)
+                wrapper, cx, cy = resolve_fresh(wrapper)
+                if wrapper is None or cx is None or cy is None:
+                    return report
+                delivered = click_xy(
+                    cx, cy, button=button, double=double,
+                    press_ms=press_ms, settle_ms=settle_ms,
+                    before_press=lambda _w=wrapper, _c=cx, _cy=cy: final_press_check(_w, _c, _cy),
+                )
+                if delivered is False:
+                    report["landed"] = False
+                    if not report.get("error_code"):
+                        report["error_code"] = INPUT_UNAVAILABLE
+                        report["error"] = (
+                            f"pointer did not land at ({cx}, {cy}); "
+                            "no button event was sent"
+                        )
+                    return report
                 pos = cursor_pos()
                 report["landed"] = bool(pos is not None
                                         and abs(pos[0] - cx) <= 1
                                         and abs(pos[1] - cy) <= 1)
+                if not report["landed"]:
+                    report["error_code"] = INPUT_UNCONFIRMED
+                    report["error"] = (
+                        f"click returned for ({cx}, {cy}) but the pointer "
+                        "landing could not be confirmed; a button event "
+                        "may already have been sent"
+                    )
+                    return report
                 report["ok"] = True
                 report["method"] = "foreground"
                 return report
             except Exception as exc:
+                report["error_code"] = INPUT_UNCONFIRMED
                 report["error"] = ((report["error"] or "")
-                                   + f" | foreground click failed: {exc}")
-                continue
+                                   + f" | foreground click raised: {exc}; a "
+                                     "button event may already have been sent")
+                return report
+            finally:
+                if active_lease is not None and not lease_held:
+                    active_lease.release()
 
     report["error_code"] = NO_SEMANTIC_PATH
     return report
@@ -418,7 +654,11 @@ def click_element(hwnd: int, *, automation_id: str | None = None,
                   method: str = "auto", dry_run: bool = True,
                   press_ms: int = 30, settle_ms: int = 80,
                   budget: Any | None = None,
-                  lease: Any | None = None) -> dict:
+                  lease: Any | None = None, button: str = "left",
+                  double: bool = False,
+                  verify: Callable[[Any], dict[str, Any]] | None = None,
+                  focus_titlebar: bool = False,
+                  lease_held: bool = False) -> dict:
     """Click an element, preferring the cheapest delivery path.
 
     The ladder, cheapest first:
@@ -458,11 +698,16 @@ def click_element(hwnd: int, *, automation_id: str | None = None,
     """
     report: dict[str, Any] = {
         "ok": False, "method": None, "name": "", "automation_id": "",
-        "control_type": "", "center": None, "landed": None,
+        "control_type": "", "center": None, "screen_point": None,
+        "local_center": None,
+        "landed": None,
         "physical_input": False, "cursor_moved": False,
         "focus_stolen": False, "error": None, "error_code": None,
     }
     from openeyes.core.windows import foreground_window
+    if lease is None and not lease_held:
+        from openeyes.agent.lease import InteractionLease
+        lease = InteractionLease()
 
     foreground_before = foreground_window()
 
@@ -497,6 +742,10 @@ def click_element(hwnd: int, *, automation_id: str | None = None,
         r = info.rectangle
         cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
         report["center"] = (cx, cy)
+        report["screen_point"] = (cx, cy)
+        origin = window_origin(hwnd)
+        if origin is not None:
+            report["local_center"] = (cx - origin[0], cy - origin[1])
     except Exception:
         cx = cy = None
 
@@ -505,8 +754,15 @@ def click_element(hwnd: int, *, automation_id: str | None = None,
         report["method"] = "dry-run"
         return finish(report)
 
+    def resolver():
+        return _resolve_wrapper(
+            hwnd, automation_id=automation_id, name_regex=name_regex,
+            name_contains=name_contains, control_type=control_type)
     return finish(_deliver(wrapper, hwnd, method=method, budget=budget,
                            lease=lease, cx=cx, cy=cy,
                            control_type=report["control_type"],
                            press_ms=press_ms, settle_ms=settle_ms,
-                           report=report))
+                           report=report, button=button, double=double,
+                           resolve_wrapper=resolver, verify=verify,
+                           focus_titlebar=focus_titlebar,
+                           lease_held=lease_held))

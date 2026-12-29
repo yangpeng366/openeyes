@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -41,6 +42,21 @@ EDGE_CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 )
+LINUX_BROWSER_COMMANDS = (
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "brave-browser",
+)
+MACOS_BROWSER_APPS = (
+    ("Microsoft Edge.app", "Microsoft Edge"),
+    ("Google Chrome.app", "Google Chrome"),
+    ("Chromium.app", "Chromium"),
+    ("Brave Browser.app", "Brave Browser"),
+)
+
 
 def _env_path(var: str, default: Path) -> Path:
     """Read a directory from the environment, tolerating a stripped env.
@@ -54,11 +70,49 @@ def _env_path(var: str, default: Path) -> Path:
     return Path(raw) if raw else default
 
 
-EDGE_USER_DATA_LIVE = (
-    _env_path("LOCALAPPDATA", Path.home() / "AppData" / "Local")
-    / "Microsoft" / "Edge" / "User Data"
-)
+def _browser_data_root() -> Path:
+    """Return the native Chromium user-data root for this platform."""
+    if os.name == "nt":
+        return _env_path("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return _env_path("XDG_CONFIG_HOME", Path.home() / ".config")
+
+
+def _macos_browser_candidates() -> tuple[Path, ...]:
+    """Return executable paths inside common Chromium-family app bundles."""
+    roots = (Path("/Applications"), Path.home() / "Applications")
+    return tuple(
+        root / app / "Contents" / "MacOS" / executable
+        for root in roots
+        for app, executable in MACOS_BROWSER_APPS
+    )
+
+
+def _browser_candidates(*, windows: bool | None = None,
+                        platform_name: str | None = None) -> tuple[str | Path, ...]:
+    """Return browser candidates for the requested host platform."""
+    windows = os.name == "nt" if windows is None else windows
+    platform_name = sys.platform if platform_name is None else platform_name
+    if windows:
+        return EDGE_CANDIDATES
+    if platform_name == "darwin":
+        return (*_macos_browser_candidates(), *LINUX_BROWSER_COMMANDS)
+    return LINUX_BROWSER_COMMANDS
+
+
+if os.name == "nt":
+    EDGE_USER_DATA_LIVE = (
+        _browser_data_root() / "Microsoft" / "Edge" / "User Data"
+    )
+elif sys.platform == "darwin":
+    EDGE_USER_DATA_LIVE = _browser_data_root() / "Microsoft Edge"
+else:
+    EDGE_USER_DATA_LIVE = _browser_data_root() / "google-chrome"
+
 DEFAULT_USER_DIR = _env_path("TEMP", Path(tempfile.gettempdir())) / "openeyes-edge"
+if os.name != "nt":
+    DEFAULT_USER_DIR = Path(tempfile.gettempdir()) / "openeyes-browser"
 
 
 class CDPError(RuntimeError):
@@ -72,10 +126,16 @@ def _edge_exe() -> str:
         if path.is_file():
             return str(path)
         raise CDPError("EDGE_EXE does not point to a file: " + override)
-    for cand in EDGE_CANDIDATES:
-        if Path(cand).exists():
-            return cand
-    raise CDPError("Edge / Chrome not found. Set EDGE_EXE env or install Edge.")
+    for cand in _browser_candidates():
+        found = shutil.which(cand)
+        if found:
+            return found
+        if Path(cand).is_file():
+            return str(cand)
+    family = "Edge" if os.name == "nt" else "Chrome / Chromium / Edge"
+    raise CDPError(
+        f"{family} not found. Set EDGE_EXE env or install a Chromium browser."
+    )
 
 
 def _http_get_json(url: str, timeout: float = 5.0) -> Any:

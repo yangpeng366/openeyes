@@ -41,7 +41,8 @@ def wait_until(condition: Expect, *, timeout: float = 5.0,
 
 def act_until(act: Act, expect: Expect, *, retries: int = 3,
               timeout: float = 5.0, interval: float = 0.2,
-              on_retry: Callable[[int, Any], None] | None = None) -> dict:
+              on_retry: Callable[[int, Any], None] | None = None,
+              retry_if: Callable[[int, Any], bool] | None = None) -> dict:
     """Run ``act`` until ``expect`` holds, then report what happened.
 
     ``act`` is called once per attempt; the caller can vary its strategy
@@ -50,7 +51,8 @@ def act_until(act: Act, expect: Expect, *, retries: int = 3,
 
     Returns ``{"ok", "attempts", "result", "elapsed", "error"}`` — ``ok`` is
     True only when the expected state was observed, never merely because
-    the action was delivered.
+    the action was delivered. ``retry_if`` can stop an attempt from being
+    repeated when the action may already have been delivered.
     """
     attempts = 0
     started = time.monotonic()
@@ -68,6 +70,12 @@ def act_until(act: Act, expect: Expect, *, retries: int = 3,
         if wait_until(expect, timeout=timeout, interval=interval):
             return {"ok": True, "attempts": attempts, "result": result,
                     "elapsed": time.monotonic() - started, "error": error}
+        if attempt < max_attempts and retry_if is not None:
+            try:
+                if not retry_if(attempt, result):
+                    break
+            except Exception:
+                break
         if attempt < max_attempts and on_retry is not None:
             # only when another attempt follows: the hook may switch strategy
             on_retry(attempt, result)

@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from openeyes.core.spawn import no_window_kwargs
+
 
 @dataclass(frozen=True)
 class WindowProbe:
@@ -267,6 +269,15 @@ def process_alive(process_name: str) -> tuple[bool, str]:
         out = subprocess.run(
             ["tasklist", "/FI", f"IMAGENAME eq {wanted}.exe", "/NH"],
             capture_output=True, text=True, timeout=10,
+            # tasklist is a console program: left to itself it would open a
+            # console of its own and take the foreground from the user.
+            **no_window_kwargs(),
+            # Without a console of its own tasklist falls back to the system
+            # OEM code page and answers in the UI language - on a Chinese
+            # Windows that is GBK, which the locale decoder rejects. The
+            # image names in the table stay ASCII, so a lossy decode keeps
+            # the answer ("is it running?") right.
+            errors="replace",
         )
     except Exception as exc:
         return False, f"could not query processes: {exc}"
@@ -316,7 +327,11 @@ def launch_app(*, exe: str | None = None, aumid: str | None = None,
             f"shell:AppsFolder\\{aumid}")
         try:
             subprocess.Popen(["explorer.exe", target],
-                             cwd=working_dir or None)
+                             cwd=working_dir or None,
+                             # the window the user looks at belongs to the app
+                             # that gets launched, so only the console of this
+                             # helper may be suppressed, never a first window
+                             **no_window_kwargs(hide_first_window=False))
             report["launched"] = True
             report["method"] = "aumid"
             report["detail"] = f"started {target}"
@@ -327,7 +342,11 @@ def launch_app(*, exe: str | None = None, aumid: str | None = None,
 
     if exe:
         try:
-            proc = subprocess.Popen([exe, *args], cwd=working_dir or None)
+            # the app's own first window is the deliverable here: a classic
+            # Win32 app takes its show state from the startup info and would
+            # start hidden, so only the console may be suppressed
+            proc = subprocess.Popen([exe, *args], cwd=working_dir or None,
+                                    **no_window_kwargs(hide_first_window=False))
             report["launched"] = True
             report["method"] = "exe"
             report["pid"] = int(proc.pid)

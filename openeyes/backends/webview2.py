@@ -26,6 +26,8 @@ import time
 import urllib.error
 import urllib.request
 
+from openeyes.core.spawn import no_window_kwargs
+
 #: The environment variable WebView2 reads when spawning its browser
 #: process. Setting it for a shell makes the web view listen on a
 #: DevTools port.
@@ -69,7 +71,10 @@ def launch_shell(exe: str, *, args: tuple[str, ...] = (),
     report: dict = {"launched": False, "pid": 0, "port": port,
                     "method": "webview2-env", "detail": ""}
     try:
-        proc = subprocess.Popen([exe, *args], env=env_for_child(port))
+        proc = subprocess.Popen([exe, *args], env=env_for_child(port),
+                                # the shell's own window is the deliverable: only
+                                # the console may be suppressed, never the window
+                                **no_window_kwargs(hide_first_window=False))
     except OSError as exc:
         report["detail"] = f"could not start {exe}: {exc}"
         return report

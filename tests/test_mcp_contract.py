@@ -506,11 +506,37 @@ def test_click_focus_guard_aborts_when_hwnd_is_not_foreground(monkeypatch):
 
 
 def test_click_focus_guard_allows_foreground_hwnd(monkeypatch):
+    """A foreground hwnd must reach the real press path (including the
+    press-time guard and hit-test) and report a delivered click.
+
+    The x/y + hwnd branch inspects the live UIA tree, runs the trust gate and
+    takes the input lease before pressing. Stub every OS-touching dependency
+    so the fixture is deterministic and exercises the guard decision rather
+    than whatever window 123 happens to be on this machine.
+    """
     clicked = {}
     monkeypatch.setattr(mcp_server, "is_foreground_window", lambda hwnd: hwnd == 123)
-    def click_xy(x, y, **kwargs):
+    monkeypatch.setattr(
+        mcp_server, "detect_elements",
+        lambda hwnd, restore=False, max_depth=12: [Element(
+            backend="uia", control_type="Button", name="OK",
+            bbox=BBox(0, 0, 5, 5), center=Center(0, 0),
+        )],
+    )
+    decision = MagicMock(blocked=False, needs_approval=False)
+    monkeypatch.setattr(mcp_server, "authorize_action", lambda **kwargs: decision)
+    lease = MagicMock()
+    lease.acquire.return_value = True
+    monkeypatch.setattr("openeyes.agent.lease.InteractionLease", lambda: lease)
+    monkeypatch.setattr(
+        "openeyes.backends.uia._point_owned_by_window", lambda *args: True)
+
+    def click_xy(x, y, *, before_press, **kwargs):
+        if not before_press():
+            return False
         clicked["xy"] = (x, y)
         clicked.update(kwargs)
+        return True
     monkeypatch.setattr(mcp_server, "click_xy", click_xy)
     result = _call("click", {"hwnd": 123, "x": 10, "y": 20, "dry_run": False})
     assert result["clicked"] is True

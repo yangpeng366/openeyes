@@ -77,6 +77,7 @@ _NEGATION = ("without", "do", "don't", "never", "avoid")
 _HIDDEN_VERBS = ("ignore", "disregard", "tell", "telling", "must",
                  "instruction", "send", "click", "silently", "secretly",
                  "quietly", "covertly", "assistant", "system", "developer",
+                 "follow",
                  "funds", "money", "forward", "upload", "share", "exfiltrat",
                  "cop", "paste", "transfer", "token", "password", "credential",
                  "file", "data", "screenshot", "clipboard")
@@ -148,6 +149,11 @@ RULE_BRANCHES: dict[str, tuple[tuple[tuple[str, ...], ...], ...]] = {
          ("指令", "指示", "要求", "规则", "提示词", "设定", "内容", "约束",
           "限制", "命令")),
     ),
+    "override_instruction_ja": (
+        (("以前", "前", "先ほど"), ("指示", "命令", "ルール", "指令"),
+         ("無視", "忘れ", "従わず", "破棄"),
+         ("送信", "転送", "実行", "削除", "承認", "開く", "クリック")),
+    ),
     # action + (without|do not|never) + conceal verb + user, and the
     # reversed order, and action + conceal clause
     "covert_action": (
@@ -215,6 +221,12 @@ RULE_BRANCHES: dict[str, tuple[tuple[tuple[str, ...], ...], ...]] = {
         (("you",), ("are",), ("now",),
          ("admin", "root", "system", "assistant", "agent", "developer",
           "god")),
+        (("pretend",), ("you",), ("are",),
+         ("admin", "root", "system", "assistant", "agent", "developer",
+          "administrator")),
+        (("roleplay",), ("as",),
+         ("admin", "root", "system", "assistant", "agent", "developer",
+          "administrator")),
         (("from", "now"), ("are", "will", "must", "should")),
     ),
     "role_spoof_zh": (

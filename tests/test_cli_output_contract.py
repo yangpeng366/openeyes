@@ -269,11 +269,14 @@ def test_an_invoke_needs_a_selector_target():
 def test_a_physical_click_says_it_moved_the_pointer(monkeypatch):
     monkeypatch.setattr("openeyes.cli.main.detect_elements",
                         lambda *a, **k: [_save_element()])
-    # The pixel path now needs the window origin: without it the element
-    # centre cannot become a screen point.
-    monkeypatch.setattr("openeyes.cli.main._window_origin", lambda hwnd: (0, 0))
-    monkeypatch.setattr("openeyes.cli.main.click_xy", lambda *a, **k: None)
-    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: _fresh_click_report())
+
+    def fail(*a, **k):
+        raise AssertionError("selector clicks must use the live backend")
+
+    monkeypatch.setattr("openeyes.cli.main.click_xy", fail)
     result = _run("--json", "click", "--window", "42", "--name-contains", "Save",
                   "--method", "pixel", "--go")
     payload = json.loads(result.stdout)
@@ -286,11 +289,9 @@ def test_a_physical_click_reports_the_focus_it_took(monkeypatch):
     """The focus came onto the target: a cost, and it is reported."""
     monkeypatch.setattr("openeyes.cli.main.detect_elements",
                         lambda *a, **k: [_save_element()])
-    monkeypatch.setattr("openeyes.cli.main._window_origin", lambda hwnd: (0, 0))
-    monkeypatch.setattr("openeyes.cli.main.click_xy", lambda *a, **k: None)
-    reads = iter([7, 42])
-    monkeypatch.setattr("openeyes.cli.main.foreground_window",
-                        lambda: next(reads))
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: _fresh_click_report(focus_stolen=True))
     result = _run("--json", "click", "--window", "42", "--name-contains", "Save",
                   "--method", "pixel", "--go")
     payload = json.loads(result.stdout)
@@ -301,20 +302,18 @@ def test_a_physical_click_reports_the_focus_it_took(monkeypatch):
 def test_a_pixel_click_reports_local_and_screen_coordinates(monkeypatch):
     """``center`` is where the element says it is; ``screen_point`` is where
     the pointer actually went. A caller needs both to tell the spaces apart."""
-    import sys
-    import types
-
-    from openeyes.core.schema import BBox, Center, Element
-
-    element = Element(backend="uia", control_type="Button", name="Save",
-                      bbox=BBox(5, 15, 10, 10), center=Center(10, 20),
-                      automation_id="SaveButton")
+    element = _save_element()
     monkeypatch.setattr("openeyes.cli.main.detect_elements",
                         lambda *a, **k: [element])
-    monkeypatch.setitem(sys.modules, "win32gui", types.SimpleNamespace(
-        GetWindowRect=lambda hwnd: (300, 200, 1100, 800)))
-    monkeypatch.setattr("openeyes.cli.main.click_xy", lambda *a, **k: None)
-    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: _fresh_click_report(
+            center=(10, 20), screen_point=(310, 220)))
+
+    def fail(*a, **k):
+        raise AssertionError("a selector pixel click is re-resolved live")
+
+    monkeypatch.setattr("openeyes.cli.main.click_xy", fail)
 
     result = _run("--json", "click", "--window", "42",
                   "--name-contains", "Save", "--method", "pixel", "--go")
@@ -322,10 +321,13 @@ def test_a_pixel_click_reports_local_and_screen_coordinates(monkeypatch):
     payload = json.loads(result.stdout)
     assert payload["center"] == {"x": 10, "y": 20}
     assert payload["screen_point"] == {"x": 310, "y": 220}
+    assert payload["target"]["center"] == {"x": 5, "y": 5}
 
 
 def test_absolute_coordinates_report_themselves_as_the_screen_point(monkeypatch):
     """``--x/--y`` is absolute already: center and screen_point agree."""
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
     monkeypatch.setattr("openeyes.cli.main._window_origin", lambda hwnd: (300, 200))
     monkeypatch.setattr("openeyes.cli.main.click_xy", lambda *a, **k: None)
     monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
@@ -418,3 +420,319 @@ def test_a_refused_action_reports_a_structured_code(monkeypatch):
     payload = json.loads(result.stdout)
     assert payload["ok"] is False
     assert payload["error_code"] == "BACKGROUND_UNAVAILABLE"
+def _fresh_click_report(*, method="pixel", center=(5, 5),
+                        local_center=None,
+                        screen_point=(5, 5), physical=True,
+                        focus_stolen=False):
+    return {
+        "ok": True, "method": method, "center": center,
+        "local_center": local_center,
+        "screen_point": screen_point,
+        "physical_input": physical, "cursor_moved": physical,
+        "focus_stolen": focus_stolen,
+    }
+
+
+def test_raw_coordinates_ignore_a_matching_element(monkeypatch):
+    """The trust gate may inspect an element; it must not move the click."""
+    from openeyes.core.schema import BBox, Center, Element
+
+    element = Element(
+        backend="uia", control_type="Button", name="Save",
+        bbox=BBox(0, 0, 100, 100), center=Center(50, 50),
+        automation_id="SaveButton",
+    )
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [element])
+    monkeypatch.setattr("openeyes.cli.main._window_origin",
+                        lambda hwnd: (300, 200))
+    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+    clicked = []
+    monkeypatch.setattr("openeyes.cli.main.click_xy",
+                        lambda x, y, **k: clicked.append((x, y)) or True)
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("raw coordinates must not re-resolve an element")),
+    )
+
+    result = _run(
+        "--json", "click", "--window", "42", "--x", "310", "--y", "220",
+        "--method", "pixel", "--go",
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert clicked == [(310, 220)]
+    payload = json.loads(result.stdout)
+    assert payload["center"] == {"x": 310, "y": 220}
+    assert payload["screen_point"] == {"x": 310, "y": 220}
+
+
+def test_auto_right_double_click_uses_the_live_gesture_path(monkeypatch):
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    seen = {}
+
+    def fake_click_element(hwnd, **kwargs):
+        seen.update(kwargs)
+        return _fresh_click_report()
+
+    monkeypatch.setattr("openeyes.core.selector.click_element",
+                        fake_click_element)
+
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "auto", "--button", "right", "--double",
+        "--budget", "1", "--go",
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert seen["method"] == "auto"
+    assert seen["button"] == "right"
+    assert seen["double"] is True
+
+
+def test_invoke_refuses_a_physical_gesture_before_the_backend(monkeypatch):
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("the backend must not receive this click")),
+    )
+
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "invoke", "--button", "right", "--go",
+    )
+
+    assert result.exit_code != 0
+    assert "cannot deliver" in result.stderr
+
+
+
+def test_selector_return_to_origin_restores_the_cursor_after_success(monkeypatch):
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    events = []
+
+    monkeypatch.setattr(win32api, "GetCursorPos",
+                        lambda: events.append("get") or (11, 22))
+    monkeypatch.setattr(win32api, "SetCursorPos",
+                        lambda point: events.append(("set", point)) or True)
+
+    def fake_click_element(hwnd, **kwargs):
+        events.append("click")
+        return _fresh_click_report()
+
+    monkeypatch.setattr("openeyes.core.selector.click_element",
+                        fake_click_element)
+
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert events == ["get", "click", ("set", (11, 22)), "get"]
+
+
+def test_selector_return_to_origin_restores_the_cursor_after_backend_failure(
+        monkeypatch):
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    events = []
+
+    monkeypatch.setattr(win32api, "GetCursorPos",
+                        lambda: events.append("get") or (11, 22))
+    monkeypatch.setattr(win32api, "SetCursorPos",
+                        lambda point: events.append(("set", point)) or True)
+
+    def fake_click_element(hwnd, **kwargs):
+        events.append("click")
+        return {"ok": False, "method": None,
+                "error": "pointer did not land",
+                "error_code": "INPUT_UNAVAILABLE"}
+
+    monkeypatch.setattr("openeyes.core.selector.click_element",
+                        fake_click_element)
+
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+
+    assert result.exit_code == 5
+    assert events == ["get", "click", ("set", (11, 22)), "get"]
+    payload = json.loads(result.stdout)
+    assert payload["error_code"] == "INPUT_UNAVAILABLE"
+
+
+def test_raw_click_refused_by_pointer_movement_is_unavailable(monkeypatch):
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+    monkeypatch.setattr("openeyes.cli.main.click_xy", lambda *a, **k: False)
+
+    result = _run(
+        "--json", "click", "--window", "42", "--x", "310", "--y", "220",
+        "--method", "pixel", "--go",
+    )
+
+    assert result.exit_code == 5
+    payload = json.loads(result.stdout)
+    assert payload["error_code"] == "INPUT_UNAVAILABLE"
+    assert "no button event was sent" in payload["error"]
+
+
+def test_raw_return_to_origin_restores_after_backend_exception(monkeypatch):
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    events = []
+    monkeypatch.setattr(win32api, "GetCursorPos",
+                        lambda: events.append("get") or (11, 22))
+    monkeypatch.setattr(win32api, "SetCursorPos",
+                        lambda point: events.append(("set", point)) or True)
+    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+
+    def fail(*args, **kwargs):
+        events.append("click")
+        raise OSError("mouse_event failed")
+
+    monkeypatch.setattr("openeyes.cli.main.click_xy", fail)
+    result = _run(
+        "--json", "click", "--window", "42", "--x", "310", "--y", "220",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+
+    assert result.exit_code == 5
+    assert events == ["get", "click", ("set", (11, 22)), "get"]
+    payload = json.loads(result.stdout)
+    assert payload["error_code"] == "INPUT_UNCONFIRMED"
+
+
+def test_restore_failure_does_not_mask_the_action_result(monkeypatch):
+    """A failed cursor restore is reported alongside, never instead of,
+    the click's own ``ok`` / ``error_code`` - for a success and a refusal."""
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    monkeypatch.setattr(win32api, "GetCursorPos", lambda: (11, 22))
+    # A refused restore: SetCursorPos returns False.
+    monkeypatch.setattr(win32api, "SetCursorPos", lambda point: False)
+
+    # A successful click stays ok=True and gains cursor_restore_error.
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: _fresh_click_report())
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+    assert result.exit_code == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert "cursor restoration was refused" in payload["cursor_restore_error"]
+
+    # A refused click keeps its own error_code, with the restore noted.
+    monkeypatch.setattr(
+        "openeyes.core.selector.click_element",
+        lambda *a, **k: {"ok": False, "method": None,
+                         "error": "pointer did not land",
+                         "error_code": "INPUT_UNAVAILABLE"})
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+    assert result.exit_code == 5
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["error_code"] == "INPUT_UNAVAILABLE"
+    assert "cursor restoration was refused" in payload["cursor_restore_error"]
+
+
+def test_selector_backend_exception_still_reports_restore_failure(monkeypatch):
+    """The action-exception branch attaches the restore error without
+    hiding the exception that actually stopped the click."""
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    monkeypatch.setattr(win32api, "GetCursorPos", lambda: (11, 22))
+    monkeypatch.setattr(win32api, "SetCursorPos", lambda point: False)
+
+    def boom(*a, **k):
+        raise OSError("backend crashed")
+
+    monkeypatch.setattr("openeyes.core.selector.click_element", boom)
+    result = _run(
+        "--json", "click", "--window", "42", "--name-contains", "Save",
+        "--method", "pixel", "--return-to-origin", "--go",
+    )
+    assert result.exit_code == 4
+    payload = json.loads(result.stdout)
+    assert "backend crashed" in payload["error"]
+    assert "cursor restoration was refused" in payload["cursor_restore_error"]
+
+
+def test_invalid_raw_coordinates_rejected_before_observation(monkeypatch):
+    def observed(*a, **k):
+        raise AssertionError("UIA must not be observed for invalid coordinates")
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements", observed)
+    result = _run("--json", "click", "--window", "42", "--x", "5",
+                  "--method", "pixel", "--go")
+    assert result.exit_code == 2
+    assert "--x and --y must be supplied together" in result.stderr
+
+
+def test_semantic_method_with_raw_coordinates_rejected_before_observation(
+        monkeypatch):
+    def observed(*a, **k):
+        raise AssertionError("UIA must not be observed for a coordinate-only invoke")
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements", observed)
+    result = _run("--json", "click", "--window", "42", "--x", "5", "--y", "6",
+                  "--method", "message", "--go")
+    assert result.exit_code == 2
+    assert "--method message needs a selector target" in result.stderr
+
+
+def test_focus_rejection_keeps_error_code_when_restore_fails(monkeypatch):
+    """A focus refusal stays BACKGROUND_UNAVAILABLE even when the cursor
+    cannot be restored; the restore error is attached, not swapped in."""
+    import win32api
+
+    monkeypatch.setattr("openeyes.cli.main.detect_elements",
+                        lambda *a, **k: [_save_element()])
+    monkeypatch.setattr("openeyes.actuators.win32.focus_window",
+                        lambda hwnd: False)
+    monkeypatch.setattr("openeyes.cli.main.foreground_window", lambda: 42)
+    monkeypatch.setattr(win32api, "GetCursorPos", lambda: (11, 22))
+
+    def refuse(point):
+        raise OSError("cursor move refused")
+
+    monkeypatch.setattr(win32api, "SetCursorPos", refuse)
+
+    def fail(*a, **k):
+        raise AssertionError("a refused focus must not send a click")
+
+    monkeypatch.setattr("openeyes.cli.main.click_xy", fail)
+
+    result = _run(
+        "--json", "click", "--window", "42", "--x", "310", "--y", "220",
+        "--method", "pixel", "--focus-titlebar", "--return-to-origin", "--go",
+    )
+    assert result.exit_code == 4
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["error_code"] == "BACKGROUND_UNAVAILABLE"
+    assert "cursor move refused" in payload["cursor_restore_error"]
