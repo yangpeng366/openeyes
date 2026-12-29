@@ -28,7 +28,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[windows,mcp,dev]" ruff
+          python -m pip install -e ".[windows,anchors,mcp,dev]" ruff
 
       - name: Lint (ruff)
         run: ruff check .
